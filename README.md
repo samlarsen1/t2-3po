@@ -69,7 +69,7 @@ Both options are free. `MODEL_PROVIDER` picks one.
 **Gemini on Google's free tier** (`MODEL_PROVIDER=google`, the default). Get a key from
 [Google AI Studio](https://aistudio.google.com/apikey) and set `GOOGLE_API_KEY`. `GEMINI_MODEL` is
 a comma-separated list of models in order of preference, by default
-`gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-flash`. A request that fails on one model (overloaded
+`gemini-3.6-flash,gemini-3.8-flash,gemini-3.5-flash-lite`. A request that fails on one model (overloaded
 with 503s, out of quota with 429s, or timed out) is sent to the next, and each model has its own
 free-tier quota. The log line `agent_finished` names the model that answered. Google retires model
 names, and the `-latest` aliases aren't offered to every key, so list the Flash models your key can
@@ -84,6 +84,7 @@ uv run t2-3po models
   when agents run in parallel. A model with another after it in `GEMINI_MODEL` retries a failed
   request once after 15s, then hands it on, because failed attempts also count against the daily
   quota. The last model retries up to four more times, waiting 15s, then longer, up to 2 minutes.
+  An attempt with no answer after 3 minutes counts as failed.
   If you still see 429 errors, raise the interval; if every model's daily quota runs out, the run
   fails and can be repeated the next day. Google's day resets at midnight Pacific time (08:00 UK). The free daily quota can be as low as 20 requests per model, and a
   `review` makes one per stock plus one for the overview, so use `--batch` for more than a few stocks.
@@ -302,7 +303,7 @@ A thesis is a markdown file with YAML front matter. See
 | `ADVISE_LOOKBACK_DAYS` | `30` | Days of run reports the advice considers |
 | `MAX_SUGGESTIONS` | `5` | Most suggestions kept per run |
 | `REJECTED_MEMORY_DAYS` | `90` | How long a rejected suggestion isn't repeated |
-| `GEMINI_MODEL` | `gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-flash` | Gemini models for every agent, including document digests, comma-separated; each failed request moves on to the next |
+| `GEMINI_MODEL` | `gemini-3.6-flash,gemini-3.8-flash,gemini-3.5-flash-lite` | Gemini models for every agent, including document digests, comma-separated; each failed request moves on to the next |
 | `GEMINI_MIN_INTERVAL_SECONDS` | `13` | Minimum gap between the starts of two requests to one Gemini model |
 | `OLLAMA_MODEL` | `qwen3:4b` | Local model, with `MODEL_PROVIDER=ollama` |
 | `OLLAMA_BASE_URL` | `http://localhost:11434/v1` | Ollama server |

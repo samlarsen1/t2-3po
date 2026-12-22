@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import math
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 
@@ -703,6 +703,14 @@ class Agents:
         return ModelResponse(parts=[TextPart(json.dumps(output))])
 
 
+class FixedClock(datetime):
+    """Now is ``NOW``, so the sample run reports never age out of the lookback."""
+
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> FixedClock:
+        return cls.fromtimestamp(NOW.timestamp(), tz)
+
+
 def run_cli(droids: Path, monkeypatch: pytest.MonkeyPatch, agents: Agents, *args: str) -> int:
     def fetch(symbol: str) -> list[float]:
         if symbol not in {"RIO.L", "NVDA", "ASML.AS", "SHEL.L"}:
@@ -719,6 +727,7 @@ def run_cli(droids: Path, monkeypatch: pytest.MonkeyPatch, agents: Agents, *args
         "MACRO_THESIS_FILE": "../theses/macro/core.md",
     }.items():
         monkeypatch.setenv(name, value)
+    monkeypatch.setattr(cli, "datetime", FixedClock)
     monkeypatch.setattr(cli, "build_model", lambda _: agents.model)
     monkeypatch.setattr(cli, "PriceHistory", lambda: PriceHistory(fetcher=fetch))
     return cli.main([*args])
