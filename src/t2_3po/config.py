@@ -30,9 +30,10 @@ class Settings(BaseSettings):
     google_api_key: SecretStr | None = None
     # Flash models on the free tier, comma-separated, in order of preference. A request that
     # fails on one model (overloaded, out of quota, timed out) moves on to the next. Each model
-    # has its own free-tier quota. Google retires model names, so check them with `t2-3po models`
+    # has its own free-tier quota. Google retires model names, or routes them to a newer model that
+    # may already be in the list, so check them with `t2-3po models`
     # and override with GEMINI_MODEL.
-    gemini_model: str = "gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-flash"
+    gemini_model: str = "gemini-3.6-flash,gemini-3.8-flash,gemini-3.5-flash-lite"
     # The free tier allows 5 requests a minute per model, so each model's requests are spaced at
     # least this far apart. 13s keeps a model under 5 a minute.
     gemini_min_interval_seconds: float = Field(default=13.0, ge=0)

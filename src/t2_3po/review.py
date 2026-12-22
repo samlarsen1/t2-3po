@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .agents import ReviewAgents, review_overview
+from .agents import ReviewAgents, describe_error, review_overview
 from .market import Fundamentals
 from .models import (
     ConfigUpdate,
@@ -341,7 +341,7 @@ async def gather_profiles(
             try:
                 return await profile(stock)
             except errors as exc:
-                logger.error("review_failed stock=%s error=%s", stock.symbol, exc)
+                logger.error("review_failed stock=%s error=%s", stock.symbol, describe_error(exc))
                 return None
 
     outcomes = await asyncio.gather(*(one(stock) for stock in stocks))

@@ -11,7 +11,13 @@ from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.providers.google import GoogleProvider
 
-from t2_3po.agents import GEMINI_FALLBACK_RETRY, GEMINI_RETRY, build_council, build_model
+from t2_3po.agents import (
+    GEMINI_FALLBACK_RETRY,
+    GEMINI_RETRY,
+    build_council,
+    build_model,
+    describe_error,
+)
 from t2_3po.config import Settings
 from t2_3po.models import AnalystView
 from t2_3po.pacing import PacedModel
@@ -103,6 +109,18 @@ async def test_an_overloaded_model_hands_the_request_to_the_next() -> None:
     assert "gemini-3.6-flash:generateContent" in str(spare[0].url)
     # The Gemini settings still apply behind the fallback.
     assert json.loads(spare[0].content)["generationConfig"]["maxOutputTokens"] == 16000
+    # A stuck request gives up long before the provider's 20 minutes.
+    assert busy[0].extensions["timeout"]["read"] == 180
+
+
+async def test_when_every_model_fails_each_error_is_described() -> None:
+    model = FallbackModel(
+        _model([], "", name="gemini-a", status=503), _model([], "", name="gemini-b", status=503)
+    )
+    with pytest.raises(ExceptionGroup) as caught:
+        await build_council(model).bull.run("<thesis>x</thesis>")
+    text = describe_error(caught.value)
+    assert "gemini-a" in text and "gemini-b" in text and text.count("503") >= 2
 
 
 def test_build_model_requires_a_google_key() -> None:
