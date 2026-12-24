@@ -78,10 +78,11 @@ def select_stocks(stocks: list[Stock], only: Iterable[str]) -> list[Stock]:
 
 
 def due_stocks(stocks: list[Stock], last: Mapping[str, datetime], count: int) -> list[Stock]:
-    """The ``count`` stocks reviewed least recently: never-reviewed first, then the oldest.
+    """The ``count`` stocks tried least recently: never-tried first, then the oldest.
 
-    Ties keep file order, so a daily batch walks through the stocks file and wraps round. A
-    failed review isn't recorded, so that stock is picked again the next day.
+    ``last`` is when each stock's review was last attempted, so a stock that keeps failing waits
+    for the others instead of being picked every day. Ties keep file order, so a daily batch
+    walks through the stocks file and wraps round.
     """
     seen = {_key(symbol): when for symbol, when in last.items()}
     order = {id(stock): index for index, stock in enumerate(stocks)}

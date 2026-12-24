@@ -17,7 +17,7 @@ from t2_3po import cli
 from t2_3po.agents import VEHICLE_PROMPT
 from t2_3po.market import MarketData
 from t2_3po.models import Proposal
-from t2_3po.runlog import last_reviewed
+from t2_3po.runlog import last_attempted, last_reviewed
 from t2_3po.stocks import Stock, StocksError, due_stocks, load_stocks, select_stocks
 
 STOCKS_YAML = """
@@ -366,6 +366,66 @@ def test_batch_reviews_the_stocks_due_and_records_them_for_the_next_run(
     [latest] = [p for p in runs.glob("*-review.json") if not p.name.startswith("20261120")]
     reviewed = [entry["symbol"] for entry in json.loads(latest.read_text())["result"]["stocks"]]
     assert sorted(reviewed) == ["HOOD", "NG."]
+
+
+def _review_report(day: int, reviewed: list[str] | None, failed: list[str]) -> dict[str, Any]:
+    """A review's run report. With ``reviewed`` None, every review failed: no ``stocks``."""
+    result: dict[str, Any] = {"failed": failed}
+    if reviewed is not None:
+        result["stocks"] = [{"symbol": symbol} for symbol in reviewed]
+    return {
+        "command": "review",
+        "started_at": datetime(2026, 11, day, 7, tzinfo=UTC).isoformat(),
+        "dry_run": None,
+        "result": result,
+    }
+
+
+def test_last_attempted_takes_the_later_of_a_review_and_a_failure() -> None:
+    reports = [
+        _review_report(1, ["A", "B"], ["C"]),
+        _review_report(2, None, ["A"]),
+        _review_report(3, ["C"], []),
+        _review_report(4, None, ["D"]) | {"dry_run": True},
+    ]
+
+    assert last_attempted(reports) == {
+        "A": datetime(2026, 11, 2, 7, tzinfo=UTC),
+        "B": datetime(2026, 11, 1, 7, tzinfo=UTC),
+        "C": datetime(2026, 11, 3, 7, tzinfo=UTC),
+    }
+    # A's failure on the 2nd isn't a completed review.
+    assert last_reviewed(reports)["A"] == datetime(2026, 11, 1, 7, tzinfo=UTC)
+
+
+def test_stocks_that_always_fail_take_turns_with_the_others() -> None:
+    stocks = [_stock(s, f"{s}_US_EQ") for s in ["A", "B", "C", "D", "E", "F"]]
+    always_fail = {"A", "B"}
+    reports: list[dict[str, Any]] = []
+    batches: list[list[str]] = []
+    for day in range(1, 7):
+        batch = [s.symbol for s in due_stocks(stocks, last_attempted(reports), 2)]
+        batches.append(batch)
+        reviewed = [s for s in batch if s not in always_fail]
+        failed = [s for s in batch if s in always_fail]
+        reports.append(_review_report(day, reviewed or None, failed))
+
+    assert batches == [["A", "B"], ["C", "D"], ["E", "F"]] * 2
+    assert sorted(last_reviewed(reports)) == ["C", "D", "E", "F"]
+
+
+def test_batch_moves_on_from_a_stock_that_failed_in_the_last_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fetched: list[str] = []
+
+    for expected in (1, 0):
+        code = _run(
+            tmp_path, monkeypatch, Recorder(), "--batch", "1", fetched=fetched, failing="NG.L"
+        )
+        assert code == expected
+
+    assert fetched == ["NG.L", "RKLB"]
 
 
 def test_batch_must_be_positive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
