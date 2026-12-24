@@ -123,15 +123,16 @@ uv run t2-3po review --only RIO HOOD --dry-run
 # Review every stock, then write the report and a proposal per stock
 uv run t2-3po review
 
-# Review only the 2 stocks reviewed least recently (what the daily timer runs)
+# Review only the 2 stocks tried least recently (what the daily timer runs)
 uv run t2-3po review --batch 2
 ```
 
 `--batch N` spreads the stocks over several days, so each run stays inside Gemini's free-tier daily
-quota. It reads this droid's earlier run reports to find when each stock was last reviewed, then
-takes stocks never reviewed first and the oldest after that, in file order on a tie. A stock whose
-review failed isn't recorded as reviewed, so it's picked again the next day. Dry runs don't count.
-The overview then covers that day's batch.
+quota. It reads this droid's earlier run reports to find when each stock's review was last tried,
+then takes stocks never tried first and the oldest after that, in file order on a tie. A stock whose
+review failed isn't recorded as reviewed, but it goes behind the stocks still waiting and is tried
+again once they've had their turn, so one that keeps failing can't block the rest. Dry runs don't
+count. The overview then covers that day's batch.
 
 The thesis is plain markdown with no front matter, by default at `theses/macro/core.md`. Name its
 pillars, what would count as serving each one, and what would change your mind.
@@ -331,7 +332,7 @@ bin/t2-deploy status
 ```
 
 The units run `t2-3po review --batch 2` every day at 07:00 UK time (`t2-3po.timer`), working
-through the stocks on a rolling basis, oldest review first, so 25 stocks are each reviewed about
+through the stocks on a rolling basis, least recently tried first, so 25 stocks are each reviewed about
 every two weeks; and `t2-3po advise` on Sundays at 08:00
 (`t2-3po-advise.timer`), an hour after the review and two after T2-BB8's harvest. Read the advice in
 `$T2_APPS/t2-3po/reports/` and answer it with `t2-3po suggestions`, run from that directory. A run missed while the machine was off or asleep runs at the next start-up. It

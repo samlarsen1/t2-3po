@@ -7,7 +7,7 @@ After=network-online.target
 [Service]
 Type=oneshot
 WorkingDirectory=@APP_DIR@
-# Two stocks a day, least recently reviewed first, on a rolling basis: three model calls with
+# Two stocks a day, least recently tried first, on a rolling basis: three model calls with
 # the overview, leaving room for retries and fallbacks inside the free tier's daily quota.
 ExecStart=@APP_DIR@/.venv/bin/t2-3po review --batch 2
 # Exit code 3 means skipped (a lock is held), which is not a failure.

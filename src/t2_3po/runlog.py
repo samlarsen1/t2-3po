@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -94,10 +95,12 @@ def k2_latest(reports: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return []
 
 
-def last_reviewed(reports: list[dict[str, Any]]) -> dict[str, datetime]:
-    """When each stock was last profiled by a real ``review``, keyed by symbol.
+def _latest_reviews(
+    reports: list[dict[str, Any]], symbols_in: Callable[[dict[str, Any]], list[str]]
+) -> dict[str, datetime]:
+    """When each symbol ``symbols_in`` finds in a ``review`` result last appeared.
 
-    Dry runs are skipped. A stock that failed isn't listed in ``result.stocks``, so it stays due.
+    Dry runs, and reports ``symbols_in`` can't read, are skipped.
     """
     latest: dict[str, datetime] = {}
     for report in reports:
@@ -105,10 +108,34 @@ def last_reviewed(reports: list[dict[str, Any]]) -> dict[str, datetime]:
             continue
         try:
             started = datetime.fromisoformat(report["started_at"])
-            symbols = [str(entry["symbol"]) for entry in report["result"]["stocks"]]
+            symbols = symbols_in(report["result"])
         except (KeyError, TypeError, ValueError):
             continue
         for symbol in symbols:
             if symbol not in latest or started > latest[symbol]:
                 latest[symbol] = started
+    return latest
+
+
+def last_reviewed(reports: list[dict[str, Any]]) -> dict[str, datetime]:
+    """When each stock was last profiled by a real ``review``, keyed by symbol.
+
+    Dry runs are skipped. A stock that failed isn't listed in ``result.stocks``, so a failure
+    doesn't count as a review.
+    """
+    return _latest_reviews(
+        reports, lambda result: [str(entry["symbol"]) for entry in result["stocks"]]
+    )
+
+
+def last_attempted(reports: list[dict[str, Any]]) -> dict[str, datetime]:
+    """When a real ``review`` last tried each stock, whether it succeeded or failed.
+
+    The two are read separately, because a run in which every review failed has no
+    ``result.stocks``.
+    """
+    latest = last_reviewed(reports)
+    failed = _latest_reviews(reports, lambda result: [str(symbol) for symbol in result["failed"]])
+    for symbol, when in failed.items():
+        latest[symbol] = max(when, latest.get(symbol, when))
     return latest
