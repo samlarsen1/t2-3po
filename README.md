@@ -169,7 +169,7 @@ one stock, write a single-stock thesis and use `evaluate`.
    own folder. If the folder or a file is missing, the run stops. The
    [guide in t2-hq](https://github.com/samlarsen1/t2-hq/blob/main/examples/README.md) explains how to set
    one up and keep it private.
-2. While t2-d2 or t2-k2 still has files in its own `config/`: those, with `theses/macro/core.md`.
+2. If t2-d2 or t2-k2 has a `config/` folder of your own: that, with your `theses/macro/core.md`.
    `STOCKS_FILE` and `MACRO_THESIS_FILE` replace one file each, and can't be used with `T2_CONFIG_DIR`.
 3. The made-up files in [`examples/`](examples), so that this app runs without the others. The run says
    that it used them.
@@ -234,8 +234,8 @@ in `var/suggestions/decisions.json`.
 | `proposals/proposal_YYYYMMDD.json` | The machine-readable proposal, one per thesis or stock |
 
 A later run on the same day adds `_2`, `_3` and so on rather than overwriting. These directories are
-gitignored, along with single-stock theses, because they contain personal financial data. The macro
-thesis in `theses/macro/` is tracked, so keep positions and amounts out of it.
+gitignored, along with single-stock theses, because they contain personal financial data. Your macro
+thesis is in your [configuration folder](#your-configuration).
 
 ```json
 {
