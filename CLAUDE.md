@@ -23,6 +23,9 @@ shared droid contract (run reports, exit codes, locks) are agreed in `t2-hq` fir
   in `advise.py` (`check_draft`, `threshold_problem`) against the droids' configuration and t2-bb8's
   instrument list before it is shown. Figures the model sees come from code (`prices.py`,
   `runlog.py`), never from the model. Only allow-listed settings are adjustable (`configs.py`).
+- **Configuration is found by `source.py`**: `T2_CONFIG_DIR`, then the droids' own files, then
+  `examples/`. A setting that is wrong stops the run. `examples/` and `t2config.py` are copies from
+  t2-hq: change them there and run `bin/t2-config sync t2-3po`. Never put real settings in this repo.
 - **Free models only.** The council runs on Gemini's free tier or a local Ollama model
   (`MODEL_PROVIDER=google|ollama`). Don't add a paid provider. Keep Gemini requests paced and
   retried, falling back through the models in `GEMINI_MODEL` (`pacing.py`, `build_model` in

@@ -65,6 +65,7 @@ from .review import (
     write_review,
 )
 from .runlog import D2Activity, d2_activity, k2_latest, last_attempted, load_reports
+from .source import Source, find_source
 from .stocks import Stock, StocksError, due_stocks, load_stocks, select_stocks
 from .t2contract import Exit, RunReport, Skipped, run_lock, runs_dir, t212_lock
 from .t212 import ReadOnlyTrading212Client, Trading212Error
@@ -200,13 +201,22 @@ async def _evaluate(args: argparse.Namespace, settings: Settings, report: RunRep
     )
 
 
+def _find_source(settings: Settings) -> Source:
+    source = find_source(settings)
+    for note in source.notes:
+        logger.warning("%s", note)
+    return source
+
+
 async def _review(args: argparse.Namespace, settings: Settings, report: RunReport) -> Exit:
-    thesis_path = Path(args.thesis) if args.thesis else settings.macro_thesis_file
-    stocks_path = Path(args.stocks) if args.stocks else settings.stocks_file
     try:
+        # Both files named on the command line: nothing else is needed.
+        source = None if args.thesis and args.stocks else _find_source(settings)
+        thesis_path = Path(args.thesis) if source is None or args.thesis else source.thesis
+        stocks_path = Path(args.stocks) if source is None or args.stocks else source.stocks
         macro_thesis = read_document(thesis_path)
         stocks = select_stocks(load_stocks(stocks_path), args.only)
-    except (ThesisError, StocksError) as exc:
+    except (ConfigReadError, ThesisError, StocksError) as exc:
         print(f"Review error: {exc}", file=sys.stderr)
         return report.finish(Exit.CONFIG, f"review error: {exc}")
     if args.batch is not None:
@@ -276,6 +286,7 @@ async def _review(args: argparse.Namespace, settings: Settings, report: RunRepor
             "failed": failed,
             "overview": overview is not None,
             "report": review_path,
+            "config": None if source is None else source.summary(),
             "portfolio": portfolio is not None,
         },
         errors=errors,
@@ -304,16 +315,17 @@ _DROIDS: dict[str, Droid] = {"d2": "t2-d2", "k2": "t2-k2"}
 async def _advice_context(
     args: argparse.Namespace,
     settings: Settings,
+    source: Source,
     portfolio: PortfolioSnapshot | None,
     prices: PriceHistory,
     now: datetime,
 ) -> AdviceContext:
     """Gather the facts for the advice. Raises ConfigReadError or ThesisError on bad input."""
     droids: list[Droid] = [_DROIDS[args.only]] if args.only else ["t2-d2", "t2-k2"]
-    notes: list[str] = []
-    d2 = load_d2(settings.d2_dir) if "t2-d2" in droids else None
-    k2 = load_k2(settings.k2_dir) if "t2-k2" in droids else None
-    thesis = read_document(settings.macro_thesis_file)
+    notes = list(source.notes)
+    d2 = load_d2(source.d2) if "t2-d2" in droids else None
+    k2 = load_k2(source.k2) if "t2-k2" in droids else None
+    thesis = read_document(source.thesis)
 
     instruments = None
     if d2 is not None:
@@ -376,6 +388,7 @@ async def _advice_context(
         past=store.past(since(now, settings.rejected_memory_days)),
         lookback_days=settings.advise_lookback_days,
         notes=notes,
+        folder=source.folder,
     )
 
 
@@ -384,7 +397,8 @@ async def _advise(args: argparse.Namespace, settings: Settings, report: RunRepor
     model, _market, _limits, portfolio = await _setup(args, settings)
     prices = PriceHistory()
     try:
-        ctx = await _advice_context(args, settings, portfolio, prices, now)
+        source = _find_source(settings)
+        ctx = await _advice_context(args, settings, source, portfolio, prices, now)
     except (ConfigReadError, ThesisError) as exc:
         print(f"Advice error: {exc}", file=sys.stderr)
         return report.finish(Exit.CONFIG, f"advice error: {exc}")
@@ -451,6 +465,7 @@ async def _advise(args: argparse.Namespace, settings: Settings, report: RunRepor
             ],
             "dropped": [{"kind": d.draft.kind, "reason": d.reason} for d in run.dropped],
             "notes": run.notes,
+            "config": source.summary(),
             **files,
         },
     )
@@ -546,10 +561,10 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     review = commands.add_parser(
-        "review", help="Review every stock in t2-d2's stocks file against your macro thesis"
+        "review", help="Review every stock in your stocks file against your macro thesis"
     )
-    review.add_argument("--thesis", help="Macro thesis file (default: MACRO_THESIS_FILE)")
-    review.add_argument("--stocks", help="t2-d2 stocks file (default: STOCKS_FILE)")
+    review.add_argument("--thesis", help="Macro thesis file (default: from your configuration)")
+    review.add_argument("--stocks", help="Stocks file (default: from your configuration)")
     review.add_argument(
         "--only", nargs="+", default=[], metavar="SYMBOL", help="Review only these stocks"
     )

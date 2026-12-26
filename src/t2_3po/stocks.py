@@ -1,4 +1,4 @@
-"""Reads the traded stocks from t2-d2's ``config/stocks.yaml``."""
+"""Reads the traded stocks from ``stocks.yaml``."""
 
 from __future__ import annotations
 

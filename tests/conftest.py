@@ -12,4 +12,5 @@ def t2_contract_dirs(
     base = tmp_path_factory.mktemp("t2")
     monkeypatch.setenv("T2_RUNS_DIR", str(base / "runs"))
     monkeypatch.setenv("T2_LOCK_DIR", str(base / "locks"))
+    monkeypatch.delenv("T2_CONFIG_DIR", raising=False)
     return base

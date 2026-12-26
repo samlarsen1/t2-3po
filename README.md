@@ -112,7 +112,7 @@ and the proposal says so.
 
 ## Reviewing your stocks against a macro thesis
 
-`review` profiles every traded stock in t2-d2's `config/stocks.yaml` as a vehicle for one macro
+`review` profiles every traded stock in your `stocks.yaml` as a vehicle for one macro
 thesis, on the horizon the thesis states, then looks across all of them together. The watchlist is
 left out.
 
@@ -134,7 +134,8 @@ review failed isn't recorded as reviewed, but it goes behind the stocks still wa
 again once they've had their turn, so one that keeps failing can't block the rest. Dry runs don't
 count. The overview then covers that day's batch.
 
-The thesis is plain markdown with no front matter, by default at `theses/macro/core.md`. Name its
+The thesis is plain markdown with no front matter: `thesis.md` in your
+[configuration folder](#your-configuration). Name its
 pillars, what would count as serving each one, and what would change your mind.
 
 For each stock, the Vehicle Analyst decides:
@@ -160,6 +161,22 @@ Gemini the requests are still spaced out to respect the free tier's limits. Each
 own, so the report says what the target weights add up to. For a full Bull, Bear and Quant debate on
 one stock, write a single-stock thesis and use `evaluate`.
 
+## Your configuration
+
+`review` and `advise` need your stocks, strategy and macro thesis. They look in this order:
+
+1. The private folder that `T2_CONFIG_DIR` names, such as `../t2-config`. The path starts at this app's
+   own folder. If the folder or a file is missing, the run stops. The
+   [guide in t2-hq](https://github.com/samlarsen1/t2-hq/blob/main/examples/README.md) explains how to set
+   one up and keep it private.
+2. While t2-d2 or t2-k2 still has files in its own `config/`: those, with `theses/macro/core.md`.
+   `STOCKS_FILE` and `MACRO_THESIS_FILE` replace one file each, and can't be used with `T2_CONFIG_DIR`.
+3. The made-up files in [`examples/`](examples), so that this app runs without the others. The run says
+   that it used them.
+
+Each run report records which one was used, as `result.config`. `--stocks` and `--thesis` name other
+files for one `review`.
+
 ## Advising on t2-d2 and t2-k2
 
 `advise` reviews how the trading droids are configured and suggests changes: move a t2-d2 stock to
@@ -183,8 +200,9 @@ uv run t2-3po suggestions --all
 
 How it works:
 
-1. **Code gathers the figures.** It reads t2-d2's `config/stocks.yaml` and `config/strategy.yaml`
-   and t2-k2's `config/strategy.yaml`, from the sibling directories (`D2_DIR`, `K2_DIR`). For each
+1. **Code gathers the figures.** It reads `stocks.yaml` and `strategy.yaml` from
+   [your configuration](#your-configuration), and run reports from the sibling directories (`D2_DIR`,
+   `K2_DIR`). For each
    t2-d2 stock it fetches a year of prices and computes the return, volatility, distance from the
    1-year high, the 200-day trend, and **dip days by mode**: how often each mode's price rule
    would have fired in the last year. It tallies what t2-d2 actually did over the last 30 days of
@@ -203,7 +221,8 @@ How it works:
 
    At most five survive (`MAX_SUGGESTIONS`), highest confidence first.
 
-Each suggestion has a stable id: the same change suggested again keeps the same id. Answers are kept
+Each suggestion names the file and setting to change, as they are in your configuration. It has a
+stable id: the same change suggested again keeps the same id, wherever the configuration is. Answers are kept
 in `var/suggestions/decisions.json`.
 
 ## Output
@@ -274,7 +293,7 @@ uv run t2-3po export proposals/proposal_20261101.json --approve
 This writes a copy to `exports/` with an `approved_at` stamp. Set `EXPORT_DIR` to change where it goes.
 
 t2-d2 doesn't read these files yet, and export doesn't change its config, so for now apply
-`suggested_config_updates` to t2-d2's `config/stocks.yaml` by hand. t2-d2 also only places buy orders,
+`suggested_config_updates` to your `stocks.yaml` by hand. t2-d2 also only places buy orders,
 so `TRIM` and `SELL` proposals have to be carried out manually.
 
 ## Writing a thesis
@@ -297,9 +316,10 @@ A thesis is a markdown file with YAML front matter. See
 | `T212_BASE_URL` | `https://live.trading212.com` | Or `https://demo.trading212.com` |
 | `MODEL_PROVIDER` | `google` | `google` (Gemini free tier) or `ollama` (local). See [Choosing a model](#choosing-a-model) |
 | `GOOGLE_API_KEY` | | Required with `MODEL_PROVIDER=google` for `evaluate` and `review`, including with `--dry-run` |
-| `MACRO_THESIS_FILE` | `theses/macro/core.md` | The macro thesis for `review` |
-| `STOCKS_FILE` | `../t2-d2/config/stocks.yaml` | The stocks for `review` |
-| `D2_DIR`, `K2_DIR`, `BB8_DIR` | `../t2-d2`, `../t2-k2`, `../t2-bb8` | The other droids, for `advise`: their `config/`, `var/runs/` and t2-bb8's instrument list |
+| `T2_CONFIG_DIR` | | The private folder with your stocks, strategy and thesis. See [Your configuration](#your-configuration) |
+| `MACRO_THESIS_FILE` | `theses/macro/core.md` | The macro thesis, without `T2_CONFIG_DIR` |
+| `STOCKS_FILE` | `../t2-d2/config/stocks.yaml` | The stocks for `review`, without `T2_CONFIG_DIR` |
+| `D2_DIR`, `K2_DIR`, `BB8_DIR` | `../t2-d2`, `../t2-k2`, `../t2-bb8` | The other droids, for `advise`: their `var/runs/`, their `config/` without `T2_CONFIG_DIR`, and t2-bb8's instrument list |
 | `SUGGESTIONS_DIR` | `var/suggestions` | Advice runs and your answers |
 | `ADVISE_LOOKBACK_DAYS` | `30` | Days of run reports the advice considers |
 | `MAX_SUGGESTIONS` | `5` | Most suggestions kept per run |
@@ -336,8 +356,9 @@ through the stocks on a rolling basis, least recently tried first, so 25 stocks 
 every two weeks; and `t2-3po advise` on Sundays at 08:00
 (`t2-3po-advise.timer`), an hour after the review and two after T2-BB8's harvest. Read the advice in
 `$T2_APPS/t2-3po/reports/` and answer it with `t2-3po suggestions`, run from that directory. A run missed while the machine was off or asleep runs at the next start-up. It
-reads the stocks from the deployed T2-D2 (`../t2-d2/config/stocks.yaml`), so deploy that first,
-and its `.env` needs `GOOGLE_API_KEY` (or `MODEL_PROVIDER=ollama`).
+reads your configuration through `T2_CONFIG_DIR`, which `bin/t2-deploy` writes into the units from
+`~/.config/t2/deploy.conf`. Without that it reads the deployed t2-d2's and t2-k2's files, so deploy those
+first. Its `.env` needs `GOOGLE_API_KEY` (or `MODEL_PROVIDER=ollama`).
 
 The deploy never creates, reads or edits `.env`: write `$T2_APPS/t2-3po/.env` from `.env.example`
 first, or the deploy stops before enabling anything.

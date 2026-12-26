@@ -43,6 +43,7 @@ from .output import write_new
 from .prices import StockStats
 from .runlog import D2Activity
 from .stocks import Stock
+from .t2config import STOCKS, STRATEGY, ConfigFolder
 
 _CONFIDENCE_RANK = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
 _WHOLE_1_TO_3 = frozenset({"overbought.min_signals"})
@@ -133,6 +134,19 @@ class AdviceContext:
     past: list[PastAdvice]
     lookback_days: int
     notes: list[str] = field(default_factory=list)
+    # The private configuration folder, or None for the droids' own files.
+    folder: ConfigFolder | None = None
+
+    @property
+    def stocks_file(self) -> str:
+        return D2_STOCKS_FILE if self.folder is None else self.folder.file(STOCKS).name
+
+    def setting(self, droid: str, key: str) -> tuple[str, str]:
+        """The file that holds a threshold, and its full name there."""
+        if self.folder is None:
+            return (D2_STRATEGY_FILE if droid == "t2-d2" else K2_STRATEGY_FILE), key
+        section = "buy" if droid == "t2-d2" else "sell"
+        return self.folder.file(STRATEGY).name, f"{section}.{key}"
 
     def tunables(self, droid: str) -> dict[str, float]:
         if droid == "t2-d2" and self.d2 is not None:
@@ -285,9 +299,12 @@ def check_draft(draft: SuggestionDraft, ctx: AdviceContext, now: datetime) -> Ch
         current: str | None,
         proposed: str,
         details: dict[str, str] | None = None,
+        name: str | None = None,
     ) -> Suggestion:
+        # ``name`` is the target without its section, so that a suggestion keeps the id it had, and
+        # the operator's answer to it, when the configuration moves to the folder.
         return Suggestion(
-            id=suggestion_id(draft.kind, draft.droid, target, proposed),
+            id=suggestion_id(draft.kind, draft.droid, name or target, proposed),
             created_at=now,
             kind=draft.kind,
             droid=draft.droid,
@@ -315,8 +332,8 @@ def check_draft(draft: SuggestionDraft, ctx: AdviceContext, now: datetime) -> Ch
         problem = threshold_problem(draft.key, current, proposed)
         if problem:
             return f"{draft.key} = {proposed:g}: {problem}"
-        file = D2_STRATEGY_FILE if draft.droid == "t2-d2" else K2_STRATEGY_FILE
-        return Checked(make(draft.key, file, f"{current:g}", f"{proposed:g}"))
+        file, target = ctx.setting(draft.droid, draft.key)
+        return Checked(make(target, file, f"{current:g}", f"{proposed:g}", name=draft.key))
 
     if draft.droid != "t2-d2" or ctx.d2 is None:
         return f"{draft.kind} applies to t2-d2's stocks only"
@@ -325,7 +342,7 @@ def check_draft(draft: SuggestionDraft, ctx: AdviceContext, now: datetime) -> Ch
     if draft.kind in ("change_mode", "remove_holding"):
         traded = d2.find(draft.symbol)
         if traded is None:
-            return f"{draft.symbol!r} is not a traded stock in {D2_STOCKS_FILE}"
+            return f"{draft.symbol!r} is not a traded stock in {ctx.stocks_file}"
         stock = traded.stock
         if draft.kind == "change_mode":
             if draft.proposed not in d2.modes:
@@ -336,7 +353,7 @@ def check_draft(draft: SuggestionDraft, ctx: AdviceContext, now: datetime) -> Ch
         else:
             new_mode = "watchlist"
         details = {"symbol": stock.symbol, "t212_ticker": stock.t212_ticker}
-        return Checked(make(stock.symbol, D2_STOCKS_FILE, stock.strategy, new_mode, details))
+        return Checked(make(stock.symbol, ctx.stocks_file, stock.strategy, new_mode, details))
 
     # add_holding
     if not draft.symbol or draft.market is None:
@@ -351,7 +368,7 @@ def check_draft(draft: SuggestionDraft, ctx: AdviceContext, now: datetime) -> Ch
         return str(exc)
     symbol = (instrument.shortName or draft.symbol).upper()
     if d2.lists(symbol, instrument.ticker):
-        return f"{symbol} is already in {D2_STOCKS_FILE}"
+        return f"{symbol} is already in {ctx.stocks_file}"
     stock = Stock(
         symbol=symbol,
         t212_ticker=instrument.ticker,
@@ -365,7 +382,7 @@ def check_draft(draft: SuggestionDraft, ctx: AdviceContext, now: datetime) -> Ch
         "market": draft.market,
         "currency": instrument.currencyCode or "",
     }
-    suggestion = make(instrument.ticker, D2_STOCKS_FILE, None, draft.proposed, details)
+    suggestion = make(instrument.ticker, ctx.stocks_file, None, draft.proposed, details)
     return Checked(suggestion, yahoo_symbol=stock.yahoo_symbol)
 
 
