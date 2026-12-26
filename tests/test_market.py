@@ -171,3 +171,20 @@ def test_dividend_yield_is_a_ratio_and_payout_is_dropped_on_a_loss() -> None:
     assert fundamentals_from_info("NG.L", profitable).dividend_yield == pytest.approx(0.0388)
     assert fundamentals_from_info("NG.L", profitable).payout_ratio == pytest.approx(0.72)
     assert fundamentals_from_info("TRIG.L", loss).payout_ratio is None
+
+
+@pytest.mark.parametrize(
+    ("years", "expected"),
+    [
+        ({"2025-12-31": 133.1, "2023-12-31": 110.0, "2022-12-31": 100.0}, 0.1),  # 2024 is missing
+        ({"2025-12-31": 121.0, "2024-12-31": 110.0, "2023-12-31": 100.0}, 0.1),
+        ({"2025-09-27": 121.0, "2024-09-28": 110.0, "2023-09-30": 100.0}, 0.1),  # uneven
+        ({"2025-12-31": 121.0, "2025-12-30": 100.0}, None),  # no time between them
+    ],
+)
+def test_revenue_cagr_uses_the_dates(years: dict[str, float], expected: float | None) -> None:
+    rows = [{"year_end": end, "revenue": revenue} for end, revenue in years.items()]
+
+    growth = fundamentals_from_info("NVDA", {**NVDA_INFO, ANNUAL_KEY: rows}).revenue_cagr
+
+    assert growth == (None if expected is None else pytest.approx(expected))

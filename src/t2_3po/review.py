@@ -20,7 +20,7 @@ from .models import (
     VehicleProfile,
     VehicleRole,
 )
-from .output import bullets, metric, write_new
+from .output import bullets, cell, metric, write_new
 from .pipeline import PORTFOLIO_SKIPPED_WARNING, EvaluationContext
 from .portfolio import decision_warnings
 from .stocks import Stock
@@ -185,10 +185,6 @@ def _money(value: float | None) -> str:
     return f"{value:,.0f}"
 
 
-def _cell(text: str) -> str:
-    return text.replace("|", "\\|").replace("\n", " ")
-
-
 def _history(data: Fundamentals) -> str:
     if not data.annual:
         return "No annual history was available.\n"
@@ -210,7 +206,7 @@ def _stock_section(review: StockReview) -> str:
     profile, stock, data = review.profile, review.stock, review.context.fundamentals
     allocation = review.proposal.proposed_allocations[0]
     metrics = "\n".join(
-        f"| {_cell(m.name)} | {_cell(m.value)} | {_cell(m.reading)} |" for m in profile.key_metrics
+        f"| {cell(m.name)} | {cell(m.value)} | {cell(m.reading)} |" for m in profile.key_metrics
     )
     pillars = ", ".join(profile.thesis_pillars) or "None"
     strategy = (
@@ -252,7 +248,7 @@ def _overview_section(overview: ReviewOverview | None) -> str:
     if overview is None:
         return "## Overview\n\nThe overview failed, so only the stock profiles are below.\n"
     coverage = "\n".join(
-        f"| {_cell(c.pillar)} | {', '.join(c.stocks) or 'None'} | {_cell(c.assessment)} |"
+        f"| {cell(c.pillar)} | {', '.join(c.stocks) or 'None'} | {cell(c.assessment)} |"
         for c in overview.pillar_coverage
     )
     return f"""## Overview

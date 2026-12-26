@@ -28,6 +28,7 @@ class MarketDataError(Exception):
 
 # Key under which the default fetcher adds annual history to yfinance's ``info`` dict.
 ANNUAL_KEY = "_annual"
+DAYS_PER_MONTH = 365.25 / 12
 
 
 class AnnualFigures(BaseModel):
@@ -90,15 +91,17 @@ class Fundamentals(BaseModel):
     def revenue_cagr(self) -> float | None:
         """Compound annual revenue growth from the oldest to the latest year in ``annual``.
 
-        ``annual`` runs latest first, so the list index counts years back from the latest.
+        ``annual`` runs latest first and leaves out blank years, so the time between the two comes
+        from their dates. It is in whole months, as a year end can move by a few days.
         """
-        revenues = [(i, a.revenue) for i, a in enumerate(self.annual) if a.revenue is not None]
+        revenues = [(a.year_end, a.revenue) for a in self.annual if a.revenue is not None]
         if len(revenues) < 2:
             return None
-        (latest_i, latest), (oldest_i, oldest) = revenues[0], revenues[-1]
-        if oldest <= 0 or latest <= 0:
+        (latest_end, latest), (oldest_end, oldest) = revenues[0], revenues[-1]
+        months = round((pd.Timestamp(latest_end) - pd.Timestamp(oldest_end)).days / DAYS_PER_MONTH)
+        if oldest <= 0 or latest <= 0 or months <= 0:
             return None
-        return float((latest / oldest) ** (1 / (oldest_i - latest_i)) - 1)
+        return float((latest / oldest) ** (12 / months) - 1)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
