@@ -386,3 +386,22 @@ def test_export_writes_a_run_report_too(
     assert cli.main(["export", str(tmp_path / "p.json")]) == 2
     [report] = _reports(t2_contract_dirs, "export")
     assert report["status"] == "config_error"
+
+
+async def test_text_in_the_report_tables_cannot_break_them(tmp_path: Path) -> None:
+    models = ScriptedModels()
+    context = await gather_context(
+        _thesis(tmp_path), MarketData(fetcher=lambda _: INFO), None, LIMITS
+    )
+    result = await evaluate(context, build_council(models.council))
+    awkward = "one | two\nthree\r\nfour"
+    result.quant.claim_checks[0].claim = awkward
+    result.quant.claim_checks[0].evidence = awkward
+    proposal = build_proposal(context, result, now=NOW)
+    proposal.proposed_allocations[0].reasoning = awkward
+
+    lines = render_report(context, result, proposal).splitlines()
+
+    safe = "one \\| two three four"
+    assert f"| NVDA | TRIM | 8.0% | {safe} |" in lines
+    assert f"| {safe} | CONTRADICTED | {safe} |" in lines

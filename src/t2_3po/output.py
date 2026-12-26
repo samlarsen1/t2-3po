@@ -27,6 +27,11 @@ def bullets(items: list[str]) -> str:
     return "\n".join(f"- {item}" for item in items) or "- None"
 
 
+def cell(text: str) -> str:
+    """Text for one cell of a markdown table: it can't add a column or end the row."""
+    return " ".join(text.splitlines()).replace("|", "\\|")
+
+
 def _analyst_section(title: str, view: AnalystView) -> str:
     return (
         f"## {title} (conviction: {view.conviction})\n\n{view.summary}\n\n"
@@ -44,7 +49,7 @@ def render_report(context: EvaluationContext, result: CouncilResult, proposal: P
     """Render the human review report as markdown."""
     decision, data = result.decision, context.fundamentals
     allocations = "\n".join(
-        f"| {a.ticker} | {a.action} | {a.target_weight:.1%} | {a.reasoning} |"
+        f"| {cell(a.ticker)} | {a.action} | {a.target_weight:.1%} | {cell(a.reasoning)} |"
         for a in proposal.proposed_allocations
     )
     config_updates = bullets(
@@ -54,7 +59,7 @@ def render_report(context: EvaluationContext, result: CouncilResult, proposal: P
         ]
     )
     claims = "\n".join(
-        f"| {c.claim} | {c.verdict} | {c.evidence} |" for c in result.quant.claim_checks
+        f"| {cell(c.claim)} | {c.verdict} | {cell(c.evidence)} |" for c in result.quant.claim_checks
     )
     return f"""# {proposal.ticker}: {proposal.thesis_status}
 
