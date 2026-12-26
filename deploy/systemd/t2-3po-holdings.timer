@@ -1,0 +1,14 @@
+# Installed by t2-hq's bin/t2-deploy.
+[Unit]
+Description=Monthly T2-3PO holdings check, spread over the start of the month
+
+[Timer]
+# After the daily review and, on Sundays, the advice. At five a day, 14 days is enough for 70
+# holdings, or fewer with days lost to failures.
+OnCalendar=*-*-01..14 10:00 Europe/London
+# Run at the next start-up if the machine was off or asleep at the scheduled time.
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

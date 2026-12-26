@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -78,8 +78,14 @@ def stock_summary(review: StockReview) -> str:
     return "\n".join(_clip(line) for line in lines)
 
 
-def stock_thesis(path: Path, macro_thesis: str, stock: Stock) -> Thesis:
-    """Pair the macro thesis with one stock, so the normal data stage can gather its context."""
+def stock_thesis(
+    path: Path, macro_thesis: str, stock: Stock, standing: str | None = None
+) -> Thesis:
+    """Pair the macro thesis with one stock, so the normal data stage can gather its context.
+
+    ``standing`` replaces the words after the stock's name, which give its t2-d2 strategy.
+    """
+    standing = standing or f"currently on the `{stock.strategy}` strategy in t2-d2."
     return Thesis(
         path=path,
         meta=ThesisMeta(
@@ -89,7 +95,7 @@ def stock_thesis(path: Path, macro_thesis: str, stock: Stock) -> Thesis:
         ),
         body=(
             f"{macro_thesis.strip()}\n\n## Stock under review\n\n{stock.name} ({stock.symbol}), "
-            f"currently on the `{stock.strategy}` strategy in t2-d2."
+            f"{standing}"
         ),
     )
 
@@ -277,8 +283,22 @@ def render_review(
     overview: ReviewOverview | None,
     failed: list[str],
     portfolio_evaluated: bool,
+    title: str = "Macro review",
+    findings: str = "",
+    listed: Mapping[str, str] | None = None,
 ) -> str:
-    """Render the whole review as one markdown report."""
+    """Render the whole review as one markdown report.
+
+    Args:
+        thesis_name: The thesis's file name.
+        reviews: Every finished review.
+        overview: The view across them, or ``None`` if it failed.
+        failed: Symbols whose review failed.
+        portfolio_evaluated: Whether the portfolio was read.
+        title: The report's title.
+        findings: A section to put before the overview.
+        listed: How ``stocks.yaml`` lists each stock, by Trading212 code. Adds a column.
+    """
     ordered = _order(reviews)
     rows = []
     for r in ordered:
@@ -291,6 +311,7 @@ def render_review(
             f"| {', '.join(r.profile.thesis_pillars) or 'None'} | {r.profile.role} "
             f"| {allocation.action} | {allocation.target_weight:.1%} "
             f"| {r.stock.strategy} | {suggested} |"
+            + (f" {listed[r.stock.t212_ticker]} |" if listed is not None else "")
         )
     total = sum(r.proposal.proposed_allocations[0].target_weight for r in reviews)
     # Each stock is sized alone, so nothing else stops the targets adding up to too much.
@@ -301,18 +322,19 @@ def render_review(
     timestamp = reviews[0].proposal.timestamp if reviews else datetime.now(UTC)
     table = "\n".join(rows)
     sections = "\n".join(_stock_section(r) for r in ordered)
-    return f"""# Macro review against `{thesis_name}`
+    extra, rule = (" In stocks.yaml |", "---|") if listed is not None else ("", "")
+    return f"""# {title} against `{thesis_name}`
 
 {timestamp:%Y-%m-%d %H:%M} UTC. {len(reviews)} stocks reviewed. Advisory output for human \
 review; nothing has been executed.
 
 {bullets(warnings)}
 
-{_overview_section(overview)}
+{findings}{_overview_section(overview)}
 ## Stocks
 
-| Stock | Fit | Pillars | Role | Action | Target weight | Strategy now | Suggested |
-|---|---|---|---|---|---|---|---|
+| Stock | Fit | Pillars | Role | Action | Target weight | Strategy now | Suggested |{extra}
+|---|---|---|---|---|---|---|---|{rule}
 {table}
 
 {sections}"""

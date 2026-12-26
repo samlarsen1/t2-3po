@@ -161,6 +161,41 @@ Gemini the requests are still spaced out to respect the free tier's limits. Each
 own, so the report says what the target weights add up to. For a full Bull, Bear and Quant debate on
 one stock, write a single-stock thesis and use `evaluate`.
 
+## Checking everything you hold
+
+`holdings` reviews every stock in your Trading212 account against the same thesis, once a month, including
+those that t2-d2 doesn't trade. It is advice only: nothing here can buy or sell.
+
+```bash
+# Try it on two holdings: prints the report and records nothing
+uv run t2-3po holdings --batch 2 --dry-run
+
+# Review five now; later runs this month carry on from there (what the timer runs)
+uv run t2-3po holdings --batch 5
+
+# Start this month's check again
+uv run t2-3po holdings --again --batch 5
+```
+
+Each holding gets the same profile as in `review`. What follows depends on the verdict and on your `stocks.yaml`:
+
+| Fit | Not in `stocks.yaml` | Traded by t2-d2 |
+|---|---|---|
+| `VALIDATED`, `VALIDATED_WITH_RISKS` | Suggested for `stocks.yaml`, with its market, code, name and mode | In line; a change of strategy may be proposed |
+| `REJECTED` | Proposed for sale, which you place yourself | Listed as not in line |
+| `NEEDS_REVISION` | Unclear, so nothing is proposed | Unclear |
+
+- Unlike the daily review, serving no pillar is enough for a sale to be proposed.
+- A fund, or anything else without company figures on Yahoo, is listed as not assessed. So is a holding whose review
+  fails three times. Neither is ever proposed for sale.
+- A holding on your watchlist that fits is only reported, because you chose not to trade it.
+- Additions are ordinary [suggestions](#advising-on-t2-d2-and-t2-k2): they pass the same checks, you answer them the same way, and one you
+  rejected isn't repeated for 90 days. They need a private [configuration folder](#your-configuration). No second
+  analyst challenges them, so their confidence is never `HIGH`.
+- The month's progress is in `var/holdings/`. If your thesis changes before the check is finished, it starts again.
+
+The report and the messages come once, when every holding is done.
+
 ## Your configuration
 
 `review` and `advise` need your stocks, strategy and macro thesis. They look in this order:
@@ -231,6 +266,7 @@ in `var/suggestions/decisions.json`.
 |---|---|
 | `reports/YYYY-MM-DD_ticker.md` | `evaluate`: verdict, critique, risks, each analyst's case and the claim checks |
 | `reports/YYYY-MM-DD_macro_review.md` | `review`: the overview, a comparison table, then each stock's profile and history |
+| `reports/YYYY-MM-DD_holdings_review.md` | `holdings`: what it proposes, then the same layout as `review` |
 | `proposals/proposal_YYYYMMDD.json` | The machine-readable proposal, one per thesis or stock |
 
 A later run on the same day adds `_2`, `_3` and so on rather than overwriting. These directories are
@@ -267,7 +303,7 @@ t2-3po follows the T2 droid contract (t2-hq `CONTRACT.md`):
 
 - **Run report.** Every run writes a JSON report to `var/runs/<UTC timestamp>-<command>.json`
   (or `$T2_RUNS_DIR`). It records the version, command, start and end time, dry-run flag, status,
-  exit code, a one-line summary and errors. Its `result` lists each thesis or stock with its verdict and the files written. For `review`, each stock also has a `summary` of at most five lines (the action and target weight, pillars, strategy, why, and the main risk), which t2-hq sends to Telegram. `evaluate` and `review` fail with `1` if any thesis or stock fails, or the portfolio can't be fetched; a missing key or thesis is `2`. `export` writes a report too, and `--dry-run` still writes the run report. `--report PATH` writes it somewhere else.
+  exit code, a one-line summary and errors. Its `result` lists each thesis or stock with its verdict and the files written. For `review`, each stock also has a `summary` of at most five lines (the action and target weight, pillars, strategy, why, and the main risk), which t2-hq sends to Telegram. A finished `holdings` run has those too, and a `message` with the overview; until then it only says how many are left. `evaluate` and `review` fail with `1` if any thesis or stock fails, or the portfolio can't be fetched; a missing key or thesis is `2`. `export` writes a report too, and `--dry-run` still writes the run report. `--report PATH` writes it somewhere else.
 - **Exit codes:** `0` success, `1` the run failed, `2` configuration or usage error, `3` skipped
   (another evaluation or review is running, or the Trading212 lock is held).
 - **One run at a time.** A second run while one is in progress exits `3` at once.
@@ -315,14 +351,15 @@ A thesis is a markdown file with YAML front matter. See
 | `T212_API_KEY`, `T212_API_SECRET` | | Trading212 credentials. Use a key with read-only permissions |
 | `T212_BASE_URL` | `https://live.trading212.com` | Or `https://demo.trading212.com` |
 | `MODEL_PROVIDER` | `google` | `google` (Gemini free tier) or `ollama` (local). See [Choosing a model](#choosing-a-model) |
-| `GOOGLE_API_KEY` | | Required with `MODEL_PROVIDER=google` for `evaluate` and `review`, including with `--dry-run` |
+| `GOOGLE_API_KEY` | | Required with `MODEL_PROVIDER=google` for `evaluate`, `review` and `holdings`, including with `--dry-run` |
 | `T2_CONFIG_DIR` | | The private folder with your stocks, strategy and thesis. See [Your configuration](#your-configuration) |
 | `MACRO_THESIS_FILE` | `theses/macro/core.md` | The macro thesis, without `T2_CONFIG_DIR` |
 | `STOCKS_FILE` | `../t2-d2/config/stocks.yaml` | The stocks for `review`, without `T2_CONFIG_DIR` |
 | `D2_DIR`, `K2_DIR`, `BB8_DIR` | `../t2-d2`, `../t2-k2`, `../t2-bb8` | The other droids, for `advise`: their `var/runs/`, their `config/` without `T2_CONFIG_DIR`, and t2-bb8's instrument list |
 | `SUGGESTIONS_DIR` | `var/suggestions` | Advice runs and your answers |
+| `HOLDINGS_DIR` | `var/holdings` | The month's holdings check so far |
 | `ADVISE_LOOKBACK_DAYS` | `30` | Days of run reports the advice considers |
-| `MAX_SUGGESTIONS` | `5` | Most suggestions kept per run |
+| `MAX_SUGGESTIONS` | `5` | Most suggestions kept per `advise` run |
 | `REJECTED_MEMORY_DAYS` | `90` | How long a rejected suggestion isn't repeated |
 | `GEMINI_MODEL` | `gemini-3.6-flash,gemini-3.8-flash,gemini-3.5-flash-lite` | Gemini models for every agent, including document digests, comma-separated; each failed request moves on to the next |
 | `GEMINI_MIN_INTERVAL_SECONDS` | `13` | Minimum gap between the starts of two requests to one Gemini model |
@@ -354,7 +391,9 @@ bin/t2-deploy status
 The units run `t2-3po review --batch 2` every day at 07:00 UK time (`t2-3po.timer`), working
 through the stocks on a rolling basis, least recently tried first, so 25 stocks are each reviewed about
 every two weeks; and `t2-3po advise` on Sundays at 08:00
-(`t2-3po-advise.timer`), an hour after the review and two after T2-BB8's harvest. Read the advice in
+(`t2-3po-advise.timer`), an hour after the review and two after T2-BB8's harvest. `t2-3po holdings --batch 5`
+runs at 10:00 on the first 14 days of each month (`t2-3po-holdings.timer`), and ends at once when that month's
+check is done. Read the advice in
 `$T2_APPS/t2-3po/reports/` and answer it with `t2-3po suggestions`, run from that directory. A run missed while the machine was off or asleep runs at the next start-up. It
 reads your configuration through `T2_CONFIG_DIR`, which `bin/t2-deploy` writes into the units from
 `~/.config/t2/deploy.conf`. Without that it reads the deployed t2-d2's and t2-k2's files, so deploy those

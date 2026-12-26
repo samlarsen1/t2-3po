@@ -19,6 +19,7 @@ import math
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -98,6 +99,8 @@ class AdviceRun(BaseModel):
     dropped: list[Dropped]
     no_change: str
     notes: list[str] = Field(default_factory=list)
+    # What made the suggestions: the weekly advice, or the monthly check of what is held.
+    source: Literal["advice", "holdings"] = "advice"
 
 
 def suggestion_id(kind: str, droid: str, target: str, proposed: str) -> str:
