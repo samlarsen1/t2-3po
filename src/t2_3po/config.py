@@ -58,8 +58,12 @@ class Settings(BaseSettings):
     # Matches the largest max_portfolio_weight_pct in t2-d2's strategy.yaml (aggressive mode).
     max_position_weight: float = Field(default=0.175, gt=0, le=1)
 
-    macro_thesis_file: Path = Path("theses/macro/core.md")
-    stocks_file: Path = Path("../t2-d2/config/stocks.yaml")
+    # The private folder with the stocks, strategy and thesis. A relative path starts at this app's
+    # own folder. See ``source.py`` for what is used without it.
+    t2_config_dir: str | None = None
+    # Single files instead, only without T2_CONFIG_DIR.
+    macro_thesis_file: Path | None = None
+    stocks_file: Path | None = None
 
     # The other droids, side by side with this one (deployed or in development).
     d2_dir: Path = Path("../t2-d2")

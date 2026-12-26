@@ -60,7 +60,7 @@ class ProposedAllocation(BaseModel):
 
 
 class ConfigUpdate(BaseModel):
-    """A suggested change to a ticker's ``strategy`` in t2-d2's ``config/stocks.yaml``."""
+    """A suggested change to a ticker's ``strategy`` in ``stocks.yaml``."""
 
     ticker: str
     strategy: Literal["mild", "moderate", "aggressive"]

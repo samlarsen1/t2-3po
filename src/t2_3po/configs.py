@@ -1,4 +1,6 @@
-"""Read the other droids' configuration: t2-d2's stocks and modes, and t2-k2's strategy.
+"""Read the trading configuration: t2-d2's stocks and modes, and t2-k2's strategy.
+
+The files are in the private configuration folder or, before that, in each droid's ``config/``.
 
 t2-3po only reads these files. Changes reach them as suggestions that the operator applies.
 """
@@ -13,6 +15,7 @@ import yaml
 from pydantic import ValidationError
 
 from .stocks import Stock
+from .t2config import STOCKS, STRATEGY, ConfigFolder
 
 # Instrument currencies that belong to each t2-d2 market.
 MARKET_CURRENCIES: dict[str, frozenset[str]] = {
@@ -127,21 +130,36 @@ def _load_yaml(path: Path) -> dict[str, Any]:
     return data
 
 
-def load_d2(d2_dir: Path) -> D2Config:
+def _strategy(source: Path | ConfigFolder, own: str, section: str) -> tuple[Path, dict[str, Any]]:
+    """One droid's strategy: its own file, or its section of the folder's."""
+    if isinstance(source, Path):
+        return source / own, _load_yaml(source / own)
+    path = source.file(STRATEGY)
+    settings = _load_yaml(path).get(section)
+    if not isinstance(settings, dict):
+        raise ConfigReadError(f"{path}: no {section} section")
+    return path, settings
+
+
+def load_d2(source: Path | ConfigFolder) -> D2Config:
     """Read t2-d2's traded stocks, watchlist and strategy modes.
+
+    Args:
+        source: The configuration folder, or t2-d2's directory for its own files.
 
     Raises:
         ConfigReadError: If either file is missing or malformed.
     """
-    stocks_data = _load_yaml(d2_dir / D2_STOCKS_FILE)
-    strategy_data = _load_yaml(d2_dir / D2_STRATEGY_FILE)
+    stocks_path = source / D2_STOCKS_FILE if isinstance(source, Path) else source.file(STOCKS)
+    stocks_data = _load_yaml(stocks_path)
+    strategy_path, strategy_data = _strategy(source, D2_STRATEGY_FILE, "buy")
     stocks: list[TradedStock] = []
     try:
         for market, section in (stocks_data.get("markets") or {}).items():
             for item in (section or {}).get("tickers") or []:
                 stocks.append(TradedStock(Stock.model_validate(item), market))
     except (AttributeError, ValidationError) as exc:
-        raise ConfigReadError(f"{d2_dir / D2_STOCKS_FILE}: malformed stock entry") from exc
+        raise ConfigReadError(f"{stocks_path}: malformed stock entry") from exc
     watchlist = [
         str(item["symbol"])
         for item in stocks_data.get("watchlist") or []
@@ -149,14 +167,14 @@ def load_d2(d2_dir: Path) -> D2Config:
     ]
     modes = strategy_data.get("modes")
     if not isinstance(modes, dict) or not modes:
-        raise ConfigReadError(f"{d2_dir / D2_STRATEGY_FILE}: no strategy modes")
+        raise ConfigReadError(f"{strategy_path}: no strategy modes")
     return D2Config(stocks=stocks, watchlist=watchlist, modes=modes)
 
 
-def load_k2(k2_dir: Path) -> K2Config:
-    """Read t2-k2's strategy.
+def load_k2(source: Path | ConfigFolder) -> K2Config:
+    """Read t2-k2's strategy, from the configuration folder or t2-k2's directory.
 
     Raises:
         ConfigReadError: If the file is missing or malformed.
     """
-    return K2Config(_load_yaml(k2_dir / K2_STRATEGY_FILE))
+    return K2Config(_strategy(source, K2_STRATEGY_FILE, "sell")[1])
