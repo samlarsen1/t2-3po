@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     k2_dir: Path = Path("../t2-k2")
     bb8_dir: Path = Path("../t2-bb8")
     suggestions_dir: Path = Path("var/suggestions")
+    # The month's holdings check so far, as it is spread over several days.
+    holdings_dir: Path = Path("var/holdings")
     # Run reports from the last this-many days feed the advice.
     advise_lookback_days: int = Field(default=30, ge=1, le=365)
     max_suggestions: int = Field(default=5, ge=1, le=10)
