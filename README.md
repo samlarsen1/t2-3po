@@ -249,6 +249,8 @@ How it works:
    - a mode must exist, and a stock must be in `stocks.yaml`;
    - a new holding must match exactly one tradable instrument in t2-bb8's instrument list
      (`BB8_DIR`) in the stated market, not already be listed, and have a year of Yahoo prices;
+   - a stock can't be removed while it has no price figures. One with under 30 days of prices, such
+     as a new listing, is reported as too new to judge;
    - a threshold must be one of the adjustable keys, keep its sign and change by at most 50% at a
      time (`overbought.min_signals` must be 1 to 3, `harvest.gain_fraction` above 0 and at most 1);
    - a suggestion you rejected in the last 90 days, or already accepted, isn't made again. One
