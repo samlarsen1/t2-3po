@@ -33,4 +33,7 @@ shared droid contract (run reports, exit codes, locks) are agreed in `t2-hq` fir
 - **Follow the T2 droid contract** (t2-hq `CONTRACT.md`): every run writes a run report and exits 0/1/2/3, runs take the run lock and the shared `t212_lock()` while fetching the portfolio. `t2contract.py` is vendored from t2-hq: never edit it here; change it in t2-hq and run `bin/t2-contract sync`.
 - **Never create, read or edit `.env`.** Document variables in `.env.example` with placeholders.
 - Tests make no network or model calls: use mock transports or `FunctionModel`.
+- **Only a new version is deployed.** A pull request that changes the code, its dependencies or anything
+  else that gets deployed raises the version in `pyproject.toml` (and `uv.lock`). The `New version`
+  check enforces it: never skip or loosen it. `version.yml` is a copy; the original is in `t2-hq`.
 - Commit only on `feature/<name>`, `bug/<name>`, `task/<name>` or `hotfix/<name>` branches.
