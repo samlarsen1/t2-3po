@@ -41,7 +41,7 @@ from .models import (
     SuggestionDraft,
 )
 from .output import write_new
-from .prices import StockStats
+from .prices import MIN_CLOSES, StockStats
 from .runlog import D2Activity
 from .stocks import Stock
 from .t2config import STOCKS, STRATEGY, ConfigFolder
@@ -137,6 +137,8 @@ class AdviceContext:
     past: list[PastAdvice]
     lookback_days: int
     notes: list[str] = field(default_factory=list)
+    # Days of prices for stocks that have some, but too few for stats: usually new listings.
+    short_history: dict[str, int] = field(default_factory=dict)
     # The private configuration folder, or None for the droids' own files.
     folder: ConfigFolder | None = None
 
@@ -170,7 +172,10 @@ def _stock_line(ctx: AdviceContext, stock: Stock, market: str) -> str:
     if ctx.weights is not None:
         parts.append(f"weight={_pct(ctx.weights.get(stock.t212_ticker, 0.0) * 100, signed=False)}")
     stats = ctx.stats.get(stock.symbol)
-    if stats is None:
+    short = ctx.short_history.get(stock.symbol)
+    if stats is None and short is not None:
+        parts.append(f"prices: only {short} days so far, {MIN_CLOSES} needed: too new to judge")
+    elif stats is None:
         parts.append("prices: unavailable")
     else:
         sma = {True: "above", False: "below", None: "n/a"}[stats.above_sma200]
@@ -181,7 +186,8 @@ def _stock_line(ctx: AdviceContext, stock: Stock, market: str) -> str:
     days = ctx.dip_days.get(stock.symbol, {})
     if days:
         counts = ", ".join(f"{mode}={'n/a' if n is None else n}" for mode, n in days.items())
-        parts.append(f"dip days in the last year by mode: {counts}")
+        period = "the last year" if short is None else f"those {short} days"
+        parts.append(f"dip days in {period} by mode: {counts}")
     act = ctx.activity.by_symbol.get(stock.symbol)
     if act is not None and act.evaluated:
         line = (
@@ -354,6 +360,12 @@ def check_draft(draft: SuggestionDraft, ctx: AdviceContext, now: datetime) -> Ch
                 return f"{stock.symbol} already uses {stock.strategy}"
             new_mode = draft.proposed
         else:
+            # Missing figures say nothing about the stock, so they can't support removing it.
+            if ctx.stats.get(stock.symbol) is None:
+                short = ctx.short_history.get(stock.symbol)
+                if short is not None:
+                    return f"{stock.symbol} is too new to judge: only {short} days of prices"
+                return f"{stock.symbol} has no price figures to judge it on"
             new_mode = "watchlist"
         details = {"symbol": stock.symbol, "t212_ticker": stock.t212_ticker}
         return Checked(make(stock.symbol, ctx.stocks_file, stock.strategy, new_mode, details))

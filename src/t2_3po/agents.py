@@ -204,7 +204,8 @@ Allowed changes, and nothing else:
 - add_holding: add a stock to t2-d2, with its exchange symbol, market (uk, us or europe) and \
 mode. Only for a clear gap in the macro thesis; it is checked against Trading212's instrument \
 list, so give the symbol it trades under.
-- remove_holding: move a t2-d2 stock to the watchlist, so it is no longer bought.
+- remove_holding: move a t2-d2 stock to the watchlist, so it is no longer bought. Never because \
+its prices are missing or it is too new to judge: that says nothing about the stock.
 - change_threshold: change one of the listed adjustable keys of t2-d2 or t2-k2.
 
 Prefer few, well-supported changes to many small ones. Don't repeat a suggestion listed as \

@@ -68,7 +68,7 @@ from .models import AdvisorOutput, Droid, ReviewerOutput, Status
 from .output import export_approved, render_report, write_new, write_outputs, write_proposal
 from .pipeline import build_proposal, evaluate, gather_context
 from .portfolio import Limits, PortfolioSnapshot, fetch_snapshot
-from .prices import PriceHistory, StockStats, dip_days
+from .prices import MIN_CLOSES, PriceHistory, StockStats, dip_days
 from .review import (
     StockReview,
     build_vehicle_proposal,
@@ -543,6 +543,7 @@ async def _advice_context(
 
     stats: dict[str, StockStats | None] = {}
     days: dict[str, dict[str, int | None]] = {}
+    short: dict[str, int] = {}
     if d2 is not None:
         symbols = {t.stock.symbol: t.stock.yahoo_symbol for t in d2.stocks}
         closes = await prices.many(s for s in symbols.values() if s)
@@ -551,7 +552,12 @@ async def _advice_context(
             stats[symbol] = StockStats.from_closes(series) if series else None
             if series:
                 days[symbol] = {mode: dip_days(series, cfg) for mode, cfg in d2.modes.items()}
-        missing = sorted(symbol for symbol, value in stats.items() if value is None)
+                if len(series) < MIN_CLOSES:
+                    short[symbol] = len(series)
+        if short:
+            listed = ", ".join(f"{symbol} ({n} days)" for symbol, n in sorted(short.items()))
+            notes.append(f"Too new to judge, under {MIN_CLOSES} days of prices: {listed}")
+        missing = sorted(s for s, value in stats.items() if value is None and s not in short)
         if missing:
             notes.append(f"No usable price history for: {', '.join(missing)}")
 
@@ -595,6 +601,7 @@ async def _advice_context(
         past=store.past(since(now, settings.rejected_memory_days)),
         lookback_days=settings.advise_lookback_days,
         notes=notes,
+        short_history=short,
         folder=source.folder,
     )
 

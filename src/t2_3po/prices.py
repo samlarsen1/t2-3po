@@ -20,7 +20,8 @@ CloseFetcher = Callable[[str], list[float]]
 
 TRADING_DAYS = 252
 WEEK = 5
-_MIN_CLOSES = 30
+# Fewer daily closes than this, as for a recent listing, are too few to judge a stock on.
+MIN_CLOSES = 30
 
 
 def _fetch_closes(symbol: str) -> list[float]:
@@ -65,7 +66,7 @@ class StockStats:
     @classmethod
     def from_closes(cls, closes: list[float]) -> StockStats | None:
         """Compute the stats, or ``None`` if there are too few usable closes."""
-        if len(closes) < _MIN_CLOSES or any(c <= 0 or not math.isfinite(c) for c in closes):
+        if len(closes) < MIN_CLOSES or any(c <= 0 or not math.isfinite(c) for c in closes):
             return None
         daily = _changes(closes, 1)
         mean = sum(daily) / len(daily)
