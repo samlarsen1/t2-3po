@@ -200,7 +200,8 @@ mode's price rule would have fired (real buys are rarer, because RSI, trend and 
 apply), and the activity lines say what t2-d2 actually did. Use only these figures.
 
 Allowed changes, and nothing else:
-- change_mode: move a t2-d2 stock to another existing mode.
+- change_mode: move a t2-d2 stock to another existing mode. If the t2-k2 settings list amounts \
+by mode, this also changes how much of the stock is sold when it is overbought: weigh both.
 - add_holding: add a stock to t2-d2, with its exchange symbol, market (uk, us or europe) and \
 mode. Only for a clear gap in the macro thesis; it is checked against Trading212's instrument \
 list, so give the symbol it trades under.

@@ -249,6 +249,7 @@ How it works:
    - a mode must exist, and a stock must be in `stocks.yaml`;
    - a new holding must match exactly one tradable instrument in t2-bb8's instrument list
      (`BB8_DIR`) in the stated market, not already be listed, and have a year of Yahoo prices;
+   - a new mode that also changes how much t2-k2 sells of the stock (`sell.by_strategy`) says so;
    - a stock can't be removed while it has no price figures. One with under 30 days of prices, such
      as a new listing, is reported as too new to judge;
    - a threshold must be one of the adjustable keys, keep its sign and change by at most 50% at a
