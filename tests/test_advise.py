@@ -514,6 +514,32 @@ def test_render_context_says_a_new_listing_is_too_new(droids: Path) -> None:
     assert "unavailable" not in line
 
 
+def test_a_mode_change_says_when_it_changes_selling_too(droids: Path) -> None:
+    ctx = context(droids)
+    assert ctx.k2 is not None
+    ctx.k2.settings["harvest"]["max_position_sell_pct"] = 25.0
+    change = draft(kind="change_mode", symbol="RIO", proposed="moderate")
+    usual = check_draft(change, ctx, NOW)
+    assert not isinstance(usual, str)
+    assert usual.suggestion.expected_effect == "Buys more often."
+    assert "by its t2-d2 mode" not in render_context(ctx)
+
+    ctx.k2.settings["by_strategy"] = {
+        "moderate": {"gain_fraction": 0.35, "max_position_sell_pct": 15.0}
+    }
+    changed = check_draft(change, ctx, NOW)
+    assert not isinstance(changed, str)
+    assert changed.suggestion.id == usual.suggestion.id
+    assert "would sell 35% of the gain, at most 15% of the holding" in (
+        changed.suggestion.expected_effect
+    )
+    assert "moderate: 35% of the gain, at most 15% of the holding" in render_context(ctx)
+
+    # Settings that don't make sense are left for t2-k2 to refuse.
+    ctx.k2.settings["by_strategy"] = {"moderate": {"gain_fraction": "lots"}}
+    assert not isinstance(check_draft(change, ctx, NOW), str)
+
+
 def test_check_draft_accepts_each_kind(droids: Path, instruments: Instruments) -> None:
     ctx = context(droids, instruments)
 

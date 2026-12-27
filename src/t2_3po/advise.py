@@ -232,6 +232,11 @@ def render_context(ctx: AdviceContext) -> str:
                 f"run_up={d.get('runUpPct')}% signals={d.get('signals')}"
             )
         last_run = "\n".join(rows) or "no t2-k2 run recorded"
+        if ctx.d2 is not None:
+            sold = {mode: ctx.k2.sells(mode) for mode in ctx.d2.modes}
+            if len(set(sold.values())) > 1:
+                amounts = "; ".join(f"{mode}: {text or 'n/a'}" for mode, text in sold.items())
+                values += f"\nsold of an overbought stock, by its t2-d2 mode: {amounts}"
         sections.append(
             f"<t2_k2_settings>\n{values}\n</t2_k2_settings>\n"
             f"<t2_k2_last_run>\n{last_run}\n</t2_k2_last_run>"
@@ -368,7 +373,16 @@ def check_draft(draft: SuggestionDraft, ctx: AdviceContext, now: datetime) -> Ch
                 return f"{stock.symbol} has no price figures to judge it on"
             new_mode = "watchlist"
         details = {"symbol": stock.symbol, "t212_ticker": stock.t212_ticker}
-        return Checked(make(stock.symbol, ctx.stocks_file, stock.strategy, new_mode, details))
+        made = make(stock.symbol, ctx.stocks_file, stock.strategy, new_mode, details)
+        if draft.kind == "change_mode" and ctx.k2 is not None:
+            # Said by code, so the operator always sees it, whatever the model wrote.
+            before, after = ctx.k2.sells(stock.strategy), ctx.k2.sells(new_mode)
+            if before and after and before != after:
+                made.expected_effect += (
+                    f" Selling changes too: when overbought, t2-k2 would sell {after}, "
+                    f"instead of {before}."
+                )
+        return Checked(made)
 
     # add_holding
     if not draft.symbol or draft.market is None:
