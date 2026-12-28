@@ -489,6 +489,57 @@ def test_check_draft_rejects(droids: Path, fields: dict[str, Any], reason: str) 
     assert isinstance(result, str) and reason in result
 
 
+def test_missing_figures_cant_support_removing_a_stock(droids: Path) -> None:
+    ctx = context(droids)
+    removal = draft(kind="remove_holding", symbol="NVDA", proposed="watchlist")
+    result = check_draft(removal, ctx, NOW)
+    assert isinstance(result, str) and "no price figures" in result
+
+    ctx.short_history = {"NVDA": 12}
+    result = check_draft(removal, ctx, NOW)
+    assert isinstance(result, str) and "too new to judge: only 12 days" in result
+
+    # A stock with figures can still be removed.
+    known = draft(kind="remove_holding", symbol="RIO", proposed="watchlist")
+    assert not isinstance(check_draft(known, ctx, NOW), str)
+
+
+def test_render_context_says_a_new_listing_is_too_new(droids: Path) -> None:
+    ctx = context(droids)
+    ctx.short_history = {"NVDA": 12}
+    ctx.dip_days["NVDA"] = {"mild": 0}
+    line = next(x for x in render_context(ctx).splitlines() if x.startswith("- NVDA ("))
+    assert "prices: only 12 days so far, 30 needed: too new to judge" in line
+    assert "dip days in those 12 days by mode: mild=0" in line
+    assert "unavailable" not in line
+
+
+def test_a_mode_change_says_when_it_changes_selling_too(droids: Path) -> None:
+    ctx = context(droids)
+    assert ctx.k2 is not None
+    ctx.k2.settings["harvest"]["max_position_sell_pct"] = 25.0
+    change = draft(kind="change_mode", symbol="RIO", proposed="moderate")
+    usual = check_draft(change, ctx, NOW)
+    assert not isinstance(usual, str)
+    assert usual.suggestion.expected_effect == "Buys more often."
+    assert "by its t2-d2 mode" not in render_context(ctx)
+
+    ctx.k2.settings["by_strategy"] = {
+        "moderate": {"gain_fraction": 0.35, "max_position_sell_pct": 15.0}
+    }
+    changed = check_draft(change, ctx, NOW)
+    assert not isinstance(changed, str)
+    assert changed.suggestion.id == usual.suggestion.id
+    assert "would sell 35% of the gain, at most 15% of the holding" in (
+        changed.suggestion.expected_effect
+    )
+    assert "moderate: 35% of the gain, at most 15% of the holding" in render_context(ctx)
+
+    # Settings that don't make sense are left for t2-k2 to refuse.
+    ctx.k2.settings["by_strategy"] = {"moderate": {"gain_fraction": "lots"}}
+    assert not isinstance(check_draft(change, ctx, NOW), str)
+
+
 def test_check_draft_accepts_each_kind(droids: Path, instruments: Instruments) -> None:
     ctx = context(droids, instruments)
 
@@ -768,6 +819,19 @@ def test_advise_writes_suggestions_and_a_report(
     assert run_cli(droids, monkeypatch, agents, "suggestions", "--all") == 0
     assert "(done)" in capsys.readouterr().out
     assert run_cli(droids, monkeypatch, agents, "suggestions", "reject", "nope") == 2
+
+
+def test_advise_tells_a_new_listing_from_missing_prices(
+    droids: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agents = Agents()
+    monkeypatch.setitem(globals(), "closes", lambda: [100.0 + i for i in range(12)])
+    assert run_cli(droids, monkeypatch, agents, "advise", "--no-portfolio") == 0
+    assert "prices: only 12 days so far, 30 needed: too new to judge" in agents.prompts["advisor"]
+    [saved] = (droids / "t2-3po/var/suggestions").glob("*_advice.json")
+    notes = " ".join(json.loads(saved.read_text())["notes"])
+    assert "Too new to judge, under 30 days of prices: " in notes and "RIO (12 days)" in notes
+    assert "No usable price history" not in notes
 
 
 def test_advise_dry_run_records_nothing(

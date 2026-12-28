@@ -28,6 +28,7 @@ from pydantic_ai.models import Model
 
 from .advise import (
     AdviceContext,
+    AdviceRun,
     SuggestionStore,
     check_draft,
     finalize,
@@ -37,6 +38,7 @@ from .advise import (
     since,
 )
 from .agents import (
+    HOLDING_PROMPT,
     build_advise_agents,
     build_council,
     build_model,
@@ -47,13 +49,26 @@ from .agents import (
 )
 from .config import Settings
 from .configs import ConfigReadError, load_d2, load_k2
+from .holdings import (
+    CheckedHolding,
+    HeldStock,
+    Month,
+    MonthStore,
+    add_drafts,
+    assess,
+    held_stocks,
+    holdings_message,
+    render_holdings,
+    thesis_key,
+    unassessed_reason,
+)
 from .instruments import Instruments, InstrumentsError
 from .market import MarketData, MarketDataError
-from .models import Droid, Status
+from .models import AdvisorOutput, Droid, ReviewerOutput, Status
 from .output import export_approved, render_report, write_new, write_outputs, write_proposal
 from .pipeline import build_proposal, evaluate, gather_context
 from .portfolio import Limits, PortfolioSnapshot, fetch_snapshot
-from .prices import PriceHistory, StockStats, dip_days
+from .prices import MIN_CLOSES, PriceHistory, StockStats, dip_days
 from .review import (
     StockReview,
     build_vehicle_proposal,
@@ -208,6 +223,20 @@ def _find_source(settings: Settings) -> Source:
     return source
 
 
+def _stock_entry(review: StockReview) -> dict[str, Any]:
+    """One stock in a run report's ``result.stocks``."""
+    return {
+        "symbol": review.stock.symbol,
+        "name": review.stock.name,
+        "status": str(review.profile.thesis_status),
+        "role": str(review.profile.role),
+        "action": str(review.profile.proposed_allocation.action),
+        "target_weight": review.profile.proposed_allocation.target_weight,
+        # At most five lines, which t2-hq sends to the operator on Telegram.
+        "summary": stock_summary(review),
+    }
+
+
 async def _review(args: argparse.Namespace, settings: Settings, report: RunReport) -> Exit:
     try:
         # Both files named on the command line: nothing else is needed.
@@ -258,16 +287,7 @@ async def _review(args: argparse.Namespace, settings: Settings, report: RunRepor
         )
         print(review_path)
     for review in reviews:
-        entry: dict[str, Any] = {
-            "symbol": review.stock.symbol,
-            "name": review.stock.name,
-            "status": str(review.profile.thesis_status),
-            "role": str(review.profile.role),
-            "action": str(review.profile.proposed_allocation.action),
-            "target_weight": review.profile.proposed_allocation.target_weight,
-            # At most five lines, which t2-hq sends to the operator on Telegram.
-            "summary": stock_summary(review),
-        }
+        entry = _stock_entry(review)
         if not args.dry_run:
             path = write_proposal(review.proposal, settings.proposals_dir)
             verdict = f"{review.profile.thesis_status}, {review.profile.role}"
@@ -289,6 +309,193 @@ async def _review(args: argparse.Namespace, settings: Settings, report: RunRepor
             "config": None if source is None else source.summary(),
             "portfolio": portfolio is not None,
         },
+        errors=errors,
+    )
+
+
+async def _suggest_additions(
+    checked: list[CheckedHolding], ctx: AdviceContext, settings: Settings, now: datetime
+) -> AdviceRun:
+    """Put the holdings that fit through the same checks as any other suggestion."""
+    drafts, verdicts = add_drafts(checked)
+    # The limit of eight is for a model's answer; these come one from each holding.
+    drafted = AdvisorOutput.model_construct(suggestions=drafts, no_change="")
+    run = finalize(
+        drafted,
+        ReviewerOutput(verdicts=verdicts),
+        ctx,
+        await _new_holding_stats(drafted, ctx, PriceHistory(), now),
+        now,
+        max(len(drafts), 1),
+        settings.rejected_memory_days,
+    )
+    return run.model_copy(update={"source": "holdings"})
+
+
+async def _holdings(args: argparse.Namespace, settings: Settings, report: RunReport) -> Exit:
+    now = datetime.now(UTC)
+    report.dry_run = args.dry_run
+    try:
+        source = _find_source(settings)
+        if source.folder is not None and source.folder.is_example and not args.dry_run:
+            raise ConfigReadError(
+                "these are the made-up examples, so your holdings weren't checked against them; "
+                "set T2_CONFIG_DIR to your own configuration, or use --dry-run"
+            )
+        macro_thesis = read_document(source.thesis)
+        d2 = load_d2(source.d2)
+    except (ConfigReadError, ThesisError) as exc:
+        print(f"Holdings error: {exc}", file=sys.stderr)
+        return report.finish(Exit.CONFIG, f"holdings error: {exc}")
+
+    store = MonthStore(settings.holdings_dir)
+    month = store.load(f"{now:%Y-%m}", thesis_key(macro_thesis))
+    if args.dry_run or args.again:
+        month = Month(month=month.month, thesis=month.thesis)
+    if month.finished_at is not None:
+        print("This month's holdings check is done. Use --again to repeat it.")
+        return report.finish(
+            Exit.OK, "this month's holdings check is already done", {"month": month.month}
+        )
+
+    model, market, limits, portfolio = await _setup(args, settings)
+    if portfolio is None:  # never: this command has no --no-portfolio
+        raise SetupError(Exit.FAILED, "the portfolio is needed")
+    notes = list(source.notes)
+    instruments = None
+    try:
+        instruments = Instruments.load(settings.bb8_dir)
+    except InstrumentsError as exc:
+        notes.append(
+            f"Holdings can't be checked against Trading212's list, so none are added: {exc}"
+        )
+    held = held_stocks(portfolio, d2, instruments)
+    if not held:
+        return report.finish(Exit.OK, "nothing is held", {"month": month.month, "stocks": []})
+
+    agents = build_review_agents(model, HOLDING_PROMPT)
+    batch = month.due(held, args.batch)
+
+    async def profile(item: HeldStock) -> None:
+        context = await gather_context(
+            stock_thesis(source.thesis, macro_thesis, item.stock, item.standing),
+            market,
+            portfolio,
+            limits,
+        )
+        reason = unassessed_reason(context.fundamentals)
+        vehicle = None if reason else await profile_vehicle(agents, context.render())
+        month.record(item, context.fundamentals, vehicle, reason)
+
+    def save() -> None:
+        # After each holding, so a run that is stopped keeps what it has done.
+        if not args.dry_run:
+            store.save(month)
+
+    print(f"Reviewing {len(batch)} of {len(held)} holdings against {source.thesis}.")
+    failed = await assess(batch, profile, month, save, _EVALUATION_ERRORS, MAX_CONCURRENT_REVIEWS)
+    # Named even when unfinished, so that t2-hq knows what may not appear in a public issue.
+    result: dict[str, Any] = {
+        "month": month.month,
+        "thesis": str(source.thesis),
+        "reviewed": [{"symbol": i.stock.symbol, "name": i.stock.name} for i in batch],
+        "failed": [item.stock.symbol for item in failed],
+        "remaining": 0,
+        "finished": False,
+        "config": source.summary(),
+    }
+    covered = batch if args.dry_run else held
+    remaining = [] if args.dry_run else month.due(held, None)
+    if remaining:
+        result["remaining"] = len(remaining)
+        summary = (
+            f"{len(batch) - len(failed)} of {len(batch)} holdings reviewed; "
+            f"{len(remaining)} of {len(held)} still to do this month"
+        )
+        print(summary)
+        # One that failed is tried again on a later day. A day on which all of them failed is worth
+        # an alert.
+        nothing = len(failed) == len(batch)
+        errors = ["every holding's review failed"] if nothing else []
+        return report.finish(Exit.FAILED if nothing else Exit.OK, summary, result, errors=errors)
+
+    checked = [
+        done
+        for item in covered
+        if (done := month.checked(item, source.thesis, macro_thesis, portfolio, limits))
+    ]
+    reviews = [item.review for item in checked]
+    unassessed = month.unassessed(covered)
+    overview = None
+    if reviews:
+        overview = await overview_or_none(agents, macro_thesis, reviews, _EVALUATION_ERRORS)
+        if overview is None and not args.dry_run and month.retry_overview():
+            save()
+            summary = (
+                "every holding is reviewed, but the overview failed; it is tried again next run"
+            )
+            return report.finish(
+                Exit.FAILED, summary, result, errors=["the portfolio overview failed"]
+            )
+
+    suggestions = SuggestionStore(settings.suggestions_dir)
+    additions = None
+    if source.folder is None:
+        notes.append("Nothing is suggested for stocks.yaml, as it isn't in a private folder.")
+    else:
+        ctx = AdviceContext(
+            droids=["t2-d2"],
+            thesis=macro_thesis,
+            d2=d2,
+            k2=None,
+            instruments=instruments,
+            stats={},
+            dip_days={},
+            activity=D2Activity(),
+            k2_decisions=[],
+            weights=None,
+            cash_weight=None,
+            past=suggestions.past(since(now, settings.rejected_memory_days)),
+            lookback_days=settings.advise_lookback_days,
+            folder=source.folder,
+        )
+        additions = await _suggest_additions(checked, ctx, settings, now)
+
+    rendered = render_holdings(source.thesis.name, checked, unassessed, overview, additions, notes)
+    if args.dry_run:
+        print(rendered)
+        result["report"] = None
+    else:
+        path = write_new(settings.reports_dir, f"{now:%Y-%m-%d}_holdings_review", ".md", rendered)
+        print(path)
+        result["report"] = str(path)
+    stocks_result = []
+    for review in reviews:
+        entry = _stock_entry(review)
+        if not args.dry_run:
+            entry["proposal"] = str(write_proposal(review.proposal, settings.proposals_dir))
+        stocks_result.append(entry)
+    # An empty set of suggestions would reach the operator as a message with nothing in it.
+    if additions is not None and additions.suggestions and not args.dry_run:
+        result["suggestions_file"] = str(suggestions.write_run(additions))
+    month.finished_at = now
+    save()
+    result |= {
+        "finished": True,
+        "stocks": stocks_result,
+        "not_assessed": [
+            {"symbol": item.stock.symbol, "name": item.stock.name, "reason": reason}
+            for item, reason in unassessed
+        ],
+        "overview": overview is not None,
+        "message": holdings_message(month.month, checked, unassessed, overview, additions),
+        "portfolio": True,
+    }
+    errors = [] if overview is not None or not reviews else ["the portfolio overview failed"]
+    return report.finish(
+        Exit.FAILED if errors else Exit.OK,
+        f"{len(reviews)} of {len(covered)} holdings assessed against {source.thesis.name}",
+        result,
         errors=errors,
     )
 
@@ -336,6 +543,7 @@ async def _advice_context(
 
     stats: dict[str, StockStats | None] = {}
     days: dict[str, dict[str, int | None]] = {}
+    short: dict[str, int] = {}
     if d2 is not None:
         symbols = {t.stock.symbol: t.stock.yahoo_symbol for t in d2.stocks}
         closes = await prices.many(s for s in symbols.values() if s)
@@ -344,7 +552,12 @@ async def _advice_context(
             stats[symbol] = StockStats.from_closes(series) if series else None
             if series:
                 days[symbol] = {mode: dip_days(series, cfg) for mode, cfg in d2.modes.items()}
-        missing = sorted(symbol for symbol, value in stats.items() if value is None)
+                if len(series) < MIN_CLOSES:
+                    short[symbol] = len(series)
+        if short:
+            listed = ", ".join(f"{symbol} ({n} days)" for symbol, n in sorted(short.items()))
+            notes.append(f"Too new to judge, under {MIN_CLOSES} days of prices: {listed}")
+        missing = sorted(s for s, value in stats.items() if value is None and s not in short)
         if missing:
             notes.append(f"No usable price history for: {', '.join(missing)}")
 
@@ -388,8 +601,23 @@ async def _advice_context(
         past=store.past(since(now, settings.rejected_memory_days)),
         lookback_days=settings.advise_lookback_days,
         notes=notes,
+        short_history=short,
         folder=source.folder,
     )
+
+
+async def _new_holding_stats(
+    drafts: AdvisorOutput, ctx: AdviceContext, prices: PriceHistory, now: datetime
+) -> dict[str, StockStats | None]:
+    """Price history for proposed new holdings, so code can check Yahoo knows them."""
+    new_symbols = []
+    for draft in drafts.suggestions:
+        if draft.kind == "add_holding" and ctx.instruments is not None and draft.symbol:
+            checked = check_draft(draft, ctx, now)
+            if not isinstance(checked, str) and checked.yahoo_symbol:
+                new_symbols.append(checked.yahoo_symbol)
+    closes = await prices.many(new_symbols)
+    return {s: StockStats.from_closes(c) if c else None for s, c in closes.items()}
 
 
 async def _advise(args: argparse.Namespace, settings: Settings, report: RunReport) -> Exit:
@@ -412,21 +640,11 @@ async def _advise(args: argparse.Namespace, settings: Settings, report: RunRepor
         logger.error("advice_failed error=%s", exc)
         return report.finish(Exit.FAILED, "the advice agents failed", errors=[str(exc)])
 
-    # Price history for proposed new holdings, so code can check Yahoo knows them.
-    new_symbols = []
-    for draft in drafts.suggestions:
-        if draft.kind == "add_holding" and ctx.instruments is not None and draft.symbol:
-            checked = check_draft(draft, ctx, now)
-            if not isinstance(checked, str) and checked.yahoo_symbol:
-                new_symbols.append(checked.yahoo_symbol)
-    new_closes = await prices.many(new_symbols)
-    new_stats = {s: StockStats.from_closes(c) if c else None for s, c in new_closes.items()}
-
     run = finalize(
         drafts,
         verdicts,
         ctx,
-        new_stats,
+        await _new_holding_stats(drafts, ctx, prices, now),
         now,
         settings.max_suggestions,
         settings.rejected_memory_days,
@@ -609,6 +827,26 @@ def _parser() -> argparse.ArgumentParser:
         help="Run the advice, with real model calls, but print it and record nothing",
     )
 
+    holdings = commands.add_parser(
+        "holdings", help="Check everything you hold against your macro thesis, once a month"
+    )
+    holdings.add_argument(
+        "--batch",
+        type=_positive_int,
+        metavar="N",
+        help="Review at most N holdings now; later runs this month carry on from there",
+    )
+    holdings.add_argument(
+        "--again", action="store_true", help="Start this month's check again from the beginning"
+    )
+    holdings.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Review the holdings, with real model calls, but print the report and record nothing",
+    )
+    # It is about what you hold, so it always reads the portfolio.
+    holdings.set_defaults(no_portfolio=False)
+
     suggestions = commands.add_parser(
         "suggestions", help="List suggestions, or record that you accepted or rejected one"
     )
@@ -620,7 +858,7 @@ def _parser() -> argparse.ArgumentParser:
     suggestions.add_argument(
         "--all", action="store_true", help="List accepted and rejected suggestions too"
     )
-    for sub in (run, review, export, models, advise, suggestions):
+    for sub in (run, review, export, models, advise, holdings, suggestions):
         sub.add_argument(
             "--report",
             type=Path,
@@ -630,6 +868,9 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _version() -> str:
+    """The deployed release, which ``t2-deploy`` names, or else what the installed package says."""
+    if released := os.getenv("T2_VERSION"):
+        return released
     try:
         return version("t2-3po")
     except PackageNotFoundError:
@@ -643,6 +884,8 @@ async def _locked(
         with run_lock(DROID):
             if command == "review":
                 return await _review(args, settings, report)
+            if command == "holdings":
+                return await _holdings(args, settings, report)
             if command == "advise":
                 return await _advise(args, settings, report)
             return await _evaluate(args, settings, report)

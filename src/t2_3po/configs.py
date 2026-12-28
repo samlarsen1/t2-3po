@@ -105,6 +105,22 @@ class D2Config:
 class K2Config:
     settings: dict[str, Any]
 
+    def sells(self, mode: str) -> str | None:
+        """How much t2-k2 sells of an overbought stock on this t2-d2 mode, in words.
+
+        ``None`` if the settings don't say. t2-k2 checks them properly before it trades.
+        """
+        by_strategy = self.settings.get("by_strategy")
+        amounts = by_strategy.get(mode) if isinstance(by_strategy, dict) else None
+        if amounts is None:
+            amounts = self.settings.get("harvest")
+        if not isinstance(amounts, dict):
+            return None
+        share, cap = amounts.get("gain_fraction"), amounts.get("max_position_sell_pct")
+        if not _is_number(share) or not _is_number(cap):
+            return None
+        return f"{share * 100:g}% of the gain, at most {cap:g}% of the holding"
+
     def tunables(self) -> dict[str, float]:
         """Adjustable numeric settings, as ``<section>.<key>``, with current values."""
         values: dict[str, float] = {}

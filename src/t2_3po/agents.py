@@ -99,7 +99,7 @@ named risks.
 could change.
 - REJECTED: it serves no pillar, or the evidence shows a shareholder is unlikely to benefit."""
 
-VEHICLE_PROMPT = f"""{_SHARED}
+_VEHICLE_ANALYST = f"""{_SHARED}
 
 You are the Vehicle Analyst. The thesis is the investor's overall macro view, and it ends by \
 naming one stock they hold or trade. Judge whether that stock is a viable vehicle for the thesis \
@@ -140,13 +140,36 @@ long-term claims. Don't treat a claim as weaker or stronger because the figures 
 Propose one allocation for this stock: a target weight as a share of total ISA value from 0 to \
 1, and an action. Use its current weight and the concentration findings. If the portfolio is \
 unavailable, say that your weight is provisional. Stocks are profiled one at a time, so size \
-this one on its own merits. Serving no pillar is not by itself a reason to sell, because the \
+this one on its own merits."""
+
+VEHICLE_PROMPT = f"""{_VEHICLE_ANALYST} \
+Serving no pillar is not by itself a reason to sell, because the \
 stock may have its own case outside this thesis: propose HOLD and say it needs its own reason to \
 be held. Propose TRIM or SELL only when the evidence shows a shareholder is unlikely to benefit.
 
 The thesis names the stock's current t2-d2 strategy, which sets how aggressively t2-d2 \
 dip-buys it: mild, moderate or aggressive. Set suggested_strategy only when your verdict \
 justifies a change, and explain it in strategy_reasoning. Otherwise leave both null."""
+
+HOLDING_PROMPT = f"""{_VEHICLE_ANALYST}
+
+This is the monthly check of everything the investor holds. The thesis ends by saying whether \
+t2-d2, which buys dips by fixed rules, trades the stock.
+
+If t2-d2 trades it, propose what the evidence supports, and set suggested_strategy only when your \
+verdict justifies a change from its current strategy. Explain it in strategy_reasoning, or leave \
+both null.
+
+If t2-d2 doesn't trade it, the investor wants to know whether to add it to t2-d2 or sell it, and \
+your status decides which:
+- VALIDATED or VALIDATED_WITH_RISKS: it will be proposed for t2-d2. Set suggested_strategy to how \
+aggressively t2-d2 should dip-buy it (mild, moderate or aggressive), and explain it in \
+strategy_reasoning. Choose mild unless the evidence supports buying more.
+- REJECTED: it will be proposed for sale. Propose SELL with a target weight of 0, and give the \
+reason in the allocation's reasoning. Serving no pillar is enough here.
+- NEEDS_REVISION: nothing will be proposed. Propose HOLD, and say what would settle it.
+Missing figures are not evidence against a stock: where they leave its fit in doubt, use \
+NEEDS_REVISION, not REJECTED."""
 
 OVERVIEW_PROMPT = f"""{_SHARED}
 
@@ -177,11 +200,13 @@ mode's price rule would have fired (real buys are rarer, because RSI, trend and 
 apply), and the activity lines say what t2-d2 actually did. Use only these figures.
 
 Allowed changes, and nothing else:
-- change_mode: move a t2-d2 stock to another existing mode.
+- change_mode: move a t2-d2 stock to another existing mode. If the t2-k2 settings list amounts \
+by mode, this also changes how much of the stock is sold when it is overbought: weigh both.
 - add_holding: add a stock to t2-d2, with its exchange symbol, market (uk, us or europe) and \
 mode. Only for a clear gap in the macro thesis; it is checked against Trading212's instrument \
 list, so give the symbol it trades under.
-- remove_holding: move a t2-d2 stock to the watchlist, so it is no longer bought.
+- remove_holding: move a t2-d2 stock to the watchlist, so it is no longer bought. Never because \
+its prices are missing or it is too new to judge: that says nothing about the stock.
 - change_threshold: change one of the listed adjustable keys of t2-d2 or t2-k2.
 
 Prefer few, well-supported changes to many small ones. Don't repeat a suggestion listed as \
@@ -253,10 +278,10 @@ class ReviewAgents:
     overview: Agent[None, ReviewOverview]
 
 
-def build_review_agents(model: Model) -> ReviewAgents:
-    """Build the macro review's agents."""
+def build_review_agents(model: Model, vehicle_prompt: str = VEHICLE_PROMPT) -> ReviewAgents:
+    """Build the macro review's agents, or the holdings check's with ``HOLDING_PROMPT``."""
     return ReviewAgents(
-        vehicle=_agent(model, "vehicle", VehicleProfile, VEHICLE_PROMPT),
+        vehicle=_agent(model, "vehicle", VehicleProfile, vehicle_prompt),
         overview=_agent(model, "overview", ReviewOverview, OVERVIEW_PROMPT),
     )
 
