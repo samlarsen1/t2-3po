@@ -52,6 +52,10 @@ class QuantView(BaseModel):
     claim_checks: list[ClaimCheck]
 
 
+# t2-d2's strategies, as in its strategy.yaml. agents.py tells the models what each one does.
+StrategyName = Literal["deep_value", "mild", "moderate", "aggressive"]
+
+
 class ProposedAllocation(BaseModel):
     ticker: str
     target_weight: float = Field(ge=0, le=1, description="Target share of total ISA value, 0 to 1.")
@@ -63,7 +67,7 @@ class ConfigUpdate(BaseModel):
     """A suggested change to a ticker's ``strategy`` in ``stocks.yaml``."""
 
     ticker: str
-    strategy: Literal["mild", "moderate", "aggressive"]
+    strategy: StrategyName
     reasoning: str
 
 
@@ -123,7 +127,7 @@ class VehicleProfile(BaseModel):
     )
     key_risks: list[str]
     proposed_allocation: ProposedAllocation
-    suggested_strategy: Literal["mild", "moderate", "aggressive"] | None = Field(
+    suggested_strategy: StrategyName | None = Field(
         description="A new t2-d2 strategy, only if the verdict justifies a change. Otherwise null."
     )
     strategy_reasoning: str | None = None
