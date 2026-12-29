@@ -4,9 +4,10 @@ import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
+import yaml
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.fallback import FallbackModel
@@ -14,11 +15,18 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.profiles import ModelProfile
 
 from t2_3po import cli
-from t2_3po.agents import VEHICLE_PROMPT
+from t2_3po.agents import (
+    ADVISOR_PROMPT,
+    HOLDING_PROMPT,
+    ORCHESTRATOR_PROMPT,
+    VEHICLE_PROMPT,
+)
 from t2_3po.market import MarketData
-from t2_3po.models import Proposal
+from t2_3po.models import Proposal, StrategyName
 from t2_3po.runlog import last_attempted, last_reviewed
 from t2_3po.stocks import Stock, StocksError, due_stocks, load_stocks, select_stocks
+
+EXAMPLES = Path(__file__).parents[1] / "examples"
 
 STOCKS_YAML = """
 markets:
@@ -245,6 +253,43 @@ def test_every_stock_is_profiled_then_reviewed_together(
 
 def test_vehicle_analyst_is_told_not_to_sell_only_for_serving_no_pillar() -> None:
     assert "Serving no pillar is not by itself a reason to sell" in VEHICLE_PROMPT
+
+
+@pytest.mark.parametrize(
+    "prompt", [VEHICLE_PROMPT, HOLDING_PROMPT, ORCHESTRATOR_PROMPT, ADVISOR_PROMPT]
+)
+def test_every_adviser_is_told_what_each_strategy_does(prompt: str) -> None:
+    assert all(f"- {name}: " in prompt for name in get_args(StrategyName))
+    assert "from deep_value to mild stops it being bought" in prompt
+
+
+def test_the_strategies_are_those_of_the_example_configuration() -> None:
+    modes = yaml.safe_load((EXAMPLES / "strategy.example.yaml").read_text("utf-8"))["buy"]["modes"]
+    assert set(get_args(StrategyName)) == set(modes)
+
+
+def test_deep_value_can_be_suggested_and_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(
+        PROFILES, "NG.", _profile("NG.", "VALIDATED", "STABILITY", [], 0.06, "deep_value")
+    )
+    monkeypatch.setitem(
+        PROFILES, "HOOD", _profile("HOOD", "VALIDATED", "GROWTH", [], 0.02, "deep_value")
+    )
+    on_deep_value = STOCKS_YAML.replace(
+        "name: Robinhood, strategy: mild", "name: Robinhood, strategy: deep_value"
+    )
+    monkeypatch.setattr(f"{__name__}.STOCKS_YAML", on_deep_value)
+    assert _run(tmp_path, monkeypatch, Recorder()) == 0
+
+    proposals = [
+        Proposal.model_validate_json(p.read_text())
+        for p in (tmp_path / "proposals").glob("proposal_*.json")
+    ]
+    updates = {p.ticker: [u.strategy for u in p.suggested_config_updates] for p in proposals}
+    assert updates["NG."] == ["deep_value"]
+    assert updates["HOOD"] == []
 
 
 def test_a_real_run_writes_one_report_and_a_proposal_per_stock(

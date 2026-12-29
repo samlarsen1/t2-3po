@@ -46,6 +46,19 @@ Base numeric claims only on the supplied figures. A null figure means it is unav
 rather than estimating it from memory. Your knowledge of recent events may be stale, so mark any \
 claim that relies on it as unverified."""
 
+_STRATEGIES = """\
+t2-d2 buys each stock by the fixed rules of its strategy:
+- deep_value: buys only in a long slump, near a one-year low or after a steep fall over months, \
+and checks once a week. It is the only one that buys while the long-term average price is falling, \
+and it can buy week after week as a slump goes on. It suits a sound business, with the funds to \
+last, that is out of favour. It doesn't suit one whose long-term case is weakening.
+- mild: buys small amounts after a sharp dip, and only while the long-term average is rising.
+- moderate: like mild, but after smaller dips and in larger amounts.
+- aggressive: like moderate, but after the smallest dips and in the largest amounts.
+mild, moderate and aggressive are steps on one scale. deep_value isn't a step on it: moving a \
+stock in a slump from deep_value to mild stops it being bought, and is not a way to buy it \
+gently."""
+
 BULL_PROMPT = f"""{_SHARED}
 
 You are the Bull Analyst. Make the strongest honest case for this investment: addressable market \
@@ -86,8 +99,10 @@ The concentration findings you were given are added to the proposal automaticall
 restate them, or the fact that the portfolio is unavailable, in portfolio_warnings. Leave it empty \
 if you have nothing to add.
 
-Use suggested_config_updates only when the verdict justifies changing how aggressively t2-d2 \
-dip-buys the ticker: its strategy is mild, moderate or aggressive. Otherwise leave it empty."""
+{_STRATEGIES}
+
+Use suggested_config_updates only when the verdict justifies changing the ticker's strategy. \
+Otherwise leave it empty."""
 
 _MACRO_STATUSES = """\
 Statuses describe the stock's fit with the thesis:
@@ -147,14 +162,18 @@ Serving no pillar is not by itself a reason to sell, because the \
 stock may have its own case outside this thesis: propose HOLD and say it needs its own reason to \
 be held. Propose TRIM or SELL only when the evidence shows a shareholder is unlikely to benefit.
 
-The thesis names the stock's current t2-d2 strategy, which sets how aggressively t2-d2 \
-dip-buys it: mild, moderate or aggressive. Set suggested_strategy only when your verdict \
-justifies a change, and explain it in strategy_reasoning. Otherwise leave both null."""
+{_STRATEGIES}
+
+The thesis names the stock's current t2-d2 strategy. Set suggested_strategy only when your \
+verdict shows that another one fits it better, and say in strategy_reasoning what is wrong with \
+the current one. Otherwise leave both null."""
 
 HOLDING_PROMPT = f"""{_VEHICLE_ANALYST}
 
+{_STRATEGIES}
+
 This is the monthly check of everything the investor holds. The thesis ends by saying whether \
-t2-d2, which buys dips by fixed rules, trades the stock.
+t2-d2 trades the stock.
 
 If t2-d2 trades it, propose what the evidence supports, and set suggested_strategy only when your \
 verdict justifies a change from its current strategy. Explain it in strategy_reasoning, or leave \
@@ -162,9 +181,9 @@ both null.
 
 If t2-d2 doesn't trade it, the investor wants to know whether to add it to t2-d2 or sell it, and \
 your status decides which:
-- VALIDATED or VALIDATED_WITH_RISKS: it will be proposed for t2-d2. Set suggested_strategy to how \
-aggressively t2-d2 should dip-buy it (mild, moderate or aggressive), and explain it in \
-strategy_reasoning. Choose mild unless the evidence supports buying more.
+- VALIDATED or VALIDATED_WITH_RISKS: it will be proposed for t2-d2. Set suggested_strategy to the \
+strategy that fits it, and explain it in strategy_reasoning. Choose mild unless the evidence \
+supports another.
 - REJECTED: it will be proposed for sale. Propose SELL with a target weight of 0, and give the \
 reason in the allocation's reasoning. Serving no pillar is enough here.
 - NEEDS_REVISION: nothing will be proposed. Propose HOLD, and say what would settle it.
@@ -185,15 +204,15 @@ than recommending particular stocks.
 
 Base this on the profiles. Don't re-judge a stock on figures you weren't given."""
 
-_ADVICE_RULES = """\
+_ADVICE_RULES = f"""\
 The investor runs two trading droids on their Trading212 ISA. Both trade by fixed rules in YAML; \
 you can only suggest changes to those rules, which the investor then applies by hand.
 
-- t2-d2 buys dips. Each stock in its stocks.yaml has a mode (deep_value, mild, moderate or \
-aggressive) whose thresholds decide how big a fall triggers a buy and how much it buys. A \
-gentler mode buys rarely and little; a more aggressive mode buys more often and more.
+- t2-d2 buys. Each stock in its stocks.yaml has a mode, which is its strategy (see below).
 - t2-k2 trims overbought winners. Its settings decide what counts as overbought and how much of \
 the gain to sell.
+
+{_STRATEGIES}
 
 The figures come from code: "dip days by mode" counts the days in the last year when each \
 mode's price rule would have fired (real buys are rarer, because RSI, trend and cash checks also \
