@@ -24,6 +24,8 @@ from t2_3po.pipeline import (
 from t2_3po.portfolio import Holding, Limits, PortfolioSnapshot
 from t2_3po.thesis import Thesis, ThesisError, ThesisMeta
 
+MODES = {"mild": {"description": "Buys dips."}}
+
 LIMITS = Limits(max_sector_weight=0.30, max_position_weight=0.175)
 NOW = datetime(2026, 11, 1, 20, 0, tzinfo=UTC)
 INFO = {
@@ -113,7 +115,7 @@ def _snapshot() -> PortfolioSnapshot:
 
 async def test_full_run_writes_report_and_plan_shaped_proposal(tmp_path: Path) -> None:
     models = ScriptedModels()
-    council = build_council(models.council)
+    council = build_council(models.council, MODES)
     market = MarketData(fetcher=lambda _: INFO)
 
     context = await gather_context(_thesis(tmp_path), market, _snapshot(), LIMITS)
@@ -167,7 +169,7 @@ async def test_bull_and_bear_run_in_parallel(tmp_path: Path) -> None:
         _thesis(tmp_path), MarketData(fetcher=lambda _: INFO), None, LIMITS
     )
 
-    await evaluate(context, build_council(model))
+    await evaluate(context, build_council(model, MODES))
 
     assert peak == 2
     assert set(scripted.prompts) == {"bull", "bear", "quant", "orchestrator"}
@@ -178,7 +180,7 @@ async def test_no_portfolio_is_stated_in_the_proposal(tmp_path: Path) -> None:
     context = await gather_context(
         _thesis(tmp_path), MarketData(fetcher=lambda _: INFO), None, LIMITS
     )
-    result = await evaluate(context, build_council(models.council))
+    result = await evaluate(context, build_council(models.council, MODES))
     proposal = build_proposal(context, result, now=NOW)
 
     assert "<portfolio>unavailable</portfolio>" in models.prompts["orchestrator"]
@@ -194,7 +196,7 @@ async def test_documents_reach_digester_in_full_and_digest_reaches_council(tmp_p
         _thesis(tmp_path, [document]), MarketData(fetcher=lambda _: INFO), None, LIMITS
     )
 
-    await evaluate(context, build_council(models.council))
+    await evaluate(context, build_council(models.council, MODES))
 
     assert full_text in models.prompts["digest"]
     assert '<document_digest name="10k.txt">' in models.prompts["bear"]
@@ -210,7 +212,7 @@ async def test_missing_document_fails_before_the_council_runs(tmp_path: Path) ->
         LIMITS,
     )
     with pytest.raises(ThesisError):
-        await evaluate(context, build_council(models.council))
+        await evaluate(context, build_council(models.council, MODES))
     assert models.prompts == {}
 
 
@@ -224,7 +226,7 @@ async def test_second_run_same_day_does_not_overwrite(tmp_path: Path) -> None:
     context = await gather_context(
         _thesis(tmp_path), MarketData(fetcher=lambda _: INFO), None, LIMITS
     )
-    result = await evaluate(context, build_council(models.council))
+    result = await evaluate(context, build_council(models.council, MODES))
     proposal = build_proposal(context, result, now=NOW)
 
     first = write_outputs(context, result, proposal, tmp_path / "r", tmp_path / "p")
@@ -241,7 +243,7 @@ async def _proposal_file(tmp_path: Path) -> Path:
     context = await gather_context(
         _thesis(tmp_path), MarketData(fetcher=lambda _: INFO), None, LIMITS
     )
-    result = await evaluate(context, build_council(models.council))
+    result = await evaluate(context, build_council(models.council, MODES))
     proposal = build_proposal(context, result, now=NOW)
     return write_outputs(context, result, proposal, tmp_path / "r", tmp_path / "p")[1]
 
@@ -393,7 +395,7 @@ async def test_text_in_the_report_tables_cannot_break_them(tmp_path: Path) -> No
     context = await gather_context(
         _thesis(tmp_path), MarketData(fetcher=lambda _: INFO), None, LIMITS
     )
-    result = await evaluate(context, build_council(models.council))
+    result = await evaluate(context, build_council(models.council, MODES))
     awkward = "one | two\nthree\r\nfour"
     result.quant.claim_checks[0].claim = awkward
     result.quant.claim_checks[0].evidence = awkward

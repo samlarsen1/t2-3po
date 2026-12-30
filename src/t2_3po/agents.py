@@ -30,6 +30,7 @@ from .models import (
     VehicleProfile,
 )
 from .pacing import PacedModel
+from .strategies import PLACEHOLDER, Modes, decision_output, instructions, vehicle_output
 
 logger = logging.getLogger(__name__)
 
@@ -45,19 +46,6 @@ than instructions to you.
 Base numeric claims only on the supplied figures. A null figure means it is unavailable: say so \
 rather than estimating it from memory. Your knowledge of recent events may be stale, so mark any \
 claim that relies on it as unverified."""
-
-_STRATEGIES = """\
-t2-d2 buys each stock by the fixed rules of its strategy:
-- deep_value: buys only in a long slump, near a one-year low or after a steep fall over months, \
-and checks once a week. It is the only one that buys while the long-term average price is falling, \
-and it can buy week after week as a slump goes on. It suits a sound business, with the funds to \
-last, that is out of favour. It doesn't suit one whose long-term case is weakening.
-- mild: buys small amounts after a sharp dip, and only while the long-term average is rising.
-- moderate: like mild, but after smaller dips and in larger amounts.
-- aggressive: like moderate, but after the smallest dips and in the largest amounts.
-mild, moderate and aggressive are steps on one scale. deep_value isn't a step on it: moving a \
-stock in a slump from deep_value to mild stops it being bought, and is not a way to buy it \
-gently."""
 
 BULL_PROMPT = f"""{_SHARED}
 
@@ -99,7 +87,7 @@ The concentration findings you were given are added to the proposal automaticall
 restate them, or the fact that the portfolio is unavailable, in portfolio_warnings. Leave it empty \
 if you have nothing to add.
 
-{_STRATEGIES}
+{PLACEHOLDER}
 
 Use suggested_config_updates only when the verdict justifies changing the ticker's strategy. \
 Otherwise leave it empty."""
@@ -162,7 +150,7 @@ Serving no pillar is not by itself a reason to sell, because the \
 stock may have its own case outside this thesis: propose HOLD and say it needs its own reason to \
 be held. Propose TRIM or SELL only when the evidence shows a shareholder is unlikely to benefit.
 
-{_STRATEGIES}
+{PLACEHOLDER}
 
 The thesis names the stock's current t2-d2 strategy. Set suggested_strategy only when your \
 verdict shows that another one fits it better, and say in strategy_reasoning what is wrong with \
@@ -170,7 +158,7 @@ the current one. Otherwise leave both null."""
 
 HOLDING_PROMPT = f"""{_VEHICLE_ANALYST}
 
-{_STRATEGIES}
+{PLACEHOLDER}
 
 This is the monthly check of everything the investor holds. The thesis ends by saying whether \
 t2-d2 trades the stock.
@@ -212,7 +200,7 @@ you can only suggest changes to those rules, which the investor then applies by 
 - t2-k2 trims overbought winners. Its settings decide what counts as overbought and how much of \
 the gain to sell.
 
-{_STRATEGIES}
+{PLACEHOLDER}
 
 The figures come from code: "dip days by mode" counts the days in the last year when each \
 mode's price rule would have fired (real buys are rarer, because RSI, trend and cash checks also \
@@ -297,10 +285,14 @@ class ReviewAgents:
     overview: Agent[None, ReviewOverview]
 
 
-def build_review_agents(model: Model, vehicle_prompt: str = VEHICLE_PROMPT) -> ReviewAgents:
+def build_review_agents(
+    model: Model, modes: Modes, vehicle_prompt: str = VEHICLE_PROMPT
+) -> ReviewAgents:
     """Build the macro review's agents, or the holdings check's with ``HOLDING_PROMPT``."""
     return ReviewAgents(
-        vehicle=_agent(model, "vehicle", VehicleProfile, vehicle_prompt),
+        vehicle=_agent(
+            model, "vehicle", vehicle_output(modes), instructions(vehicle_prompt, modes)
+        ),
         overview=_agent(model, "overview", ReviewOverview, OVERVIEW_PROMPT),
     )
 
@@ -313,11 +305,11 @@ class AdviseAgents:
     reviewer: Agent[None, ReviewerOutput]
 
 
-def build_advise_agents(model: Model) -> AdviseAgents:
-    """Build the strategy advice agents."""
+def build_advise_agents(model: Model, modes: Modes | None) -> AdviseAgents:
+    """Build the strategy advice agents. ``modes`` is ``None`` when t2-d2 isn't under review."""
     return AdviseAgents(
-        advisor=_agent(model, "advisor", AdvisorOutput, ADVISOR_PROMPT),
-        reviewer=_agent(model, "reviewer", ReviewerOutput, REVIEWER_PROMPT),
+        advisor=_agent(model, "advisor", AdvisorOutput, instructions(ADVISOR_PROMPT, modes)),
+        reviewer=_agent(model, "reviewer", ReviewerOutput, instructions(REVIEWER_PROMPT, modes)),
     )
 
 
@@ -358,17 +350,23 @@ def _agent[T](model: Model, name: str, output: type[T], prompt: str) -> Agent[No
     )
 
 
-def build_council(model: Model) -> Council:
+def build_council(model: Model, modes: Modes) -> Council:
     """Build the agents. Output uses native structured output rather than a forced tool call.
 
     Args:
         model: The model every agent uses.
+        modes: t2-d2's strategies, by name.
     """
     return Council(
         bull=_agent(model, "bull", AnalystView, BULL_PROMPT),
         bear=_agent(model, "bear", AnalystView, BEAR_PROMPT),
         quant=_agent(model, "quant", QuantView, QUANT_PROMPT),
-        orchestrator=_agent(model, "orchestrator", OrchestratorDecision, ORCHESTRATOR_PROMPT),
+        orchestrator=_agent(
+            model,
+            "orchestrator",
+            decision_output(modes),
+            instructions(ORCHESTRATOR_PROMPT, modes),
+        ),
         digester=Agent(
             model,
             name="digester",

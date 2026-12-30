@@ -22,6 +22,7 @@ from t2_3po.config import Settings
 from t2_3po.models import AnalystView
 from t2_3po.pacing import PacedModel
 
+MODES = {"mild": {"description": "Buys dips."}}
 VIEW = {"summary": "Case.", "key_points": ["Point"], "conviction": "HIGH"}
 
 
@@ -102,7 +103,7 @@ async def test_an_overloaded_model_hands_the_request_to_the_next() -> None:
         PacedModel(_model(spare, json.dumps(VIEW), name="gemini-3.6-flash"), 0),
     )
 
-    result = await build_council(model).bull.run("<thesis>x</thesis>")
+    result = await build_council(model, MODES).bull.run("<thesis>x</thesis>")
 
     assert result.output == AnalystView.model_validate(VIEW)
     assert len(busy) == 1
@@ -118,7 +119,7 @@ async def test_when_every_model_fails_each_error_is_described() -> None:
         _model([], "", name="gemini-a", status=503), _model([], "", name="gemini-b", status=503)
     )
     with pytest.raises(ExceptionGroup) as caught:
-        await build_council(model).bull.run("<thesis>x</thesis>")
+        await build_council(model, MODES).bull.run("<thesis>x</thesis>")
     text = describe_error(caught.value)
     assert "gemini-a" in text and "gemini-b" in text and text.count("503") >= 2
 
@@ -133,7 +134,7 @@ async def test_request_asks_for_json_matching_the_output_schema() -> None:
     requests: list[httpx2.Request] = []
     model = PacedModel(_model(requests, json.dumps(VIEW)), 0)
 
-    result = await build_council(model).bull.run("<thesis>x</thesis>")
+    result = await build_council(model, MODES).bull.run("<thesis>x</thesis>")
 
     assert result.output == AnalystView.model_validate(VIEW)
     assert "gemini-3.7-flash:generateContent" in str(requests[0].url)

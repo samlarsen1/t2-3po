@@ -181,10 +181,25 @@ def load_d2(source: Path | ConfigFolder) -> D2Config:
         for item in stocks_data.get("watchlist") or []
         if isinstance(item, dict) and "symbol" in item
     ]
-    modes = strategy_data.get("modes")
+    return D2Config(stocks, watchlist, _modes(strategy_path, strategy_data))
+
+
+def load_modes(source: Path | ConfigFolder) -> dict[str, dict[str, Any]]:
+    """Read only t2-d2's strategy modes.
+
+    Raises:
+        ConfigReadError: If the file is missing or malformed.
+    """
+    return _modes(*_strategy(source, D2_STRATEGY_FILE, "buy"))
+
+
+def _modes(path: Path, settings: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    modes = settings.get("modes")
     if not isinstance(modes, dict) or not modes:
-        raise ConfigReadError(f"{strategy_path}: no strategy modes")
-    return D2Config(stocks=stocks, watchlist=watchlist, modes=modes)
+        raise ConfigReadError(f"{path}: no strategy modes")
+    if not all(isinstance(name, str) and isinstance(mode, dict) for name, mode in modes.items()):
+        raise ConfigReadError(f"{path}: malformed strategy mode")
+    return modes
 
 
 def load_k2(source: Path | ConfigFolder) -> K2Config:

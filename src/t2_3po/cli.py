@@ -48,7 +48,7 @@ from .agents import (
     review_advice,
 )
 from .config import Settings
-from .configs import ConfigReadError, load_d2, load_k2
+from .configs import D2_STRATEGY_FILE, ConfigReadError, load_d2, load_k2, load_modes
 from .holdings import (
     CheckedHolding,
     HeldStock,
@@ -80,8 +80,10 @@ from .review import (
     write_review,
 )
 from .runlog import D2Activity, d2_activity, k2_latest, last_attempted, load_reports
-from .source import Source, find_source
+from .source import APP_DIR, Source, find_source
 from .stocks import Stock, StocksError, due_stocks, load_stocks, select_stocks
+from .strategies import Modes
+from .t2config import STRATEGY, find_config
 from .t2contract import Exit, RunReport, Skipped, run_lock, runs_dir, t212_lock
 from .t212 import ReadOnlyTrading212Client, Trading212Error
 from .thesis import ThesisError, discover_theses, parse_thesis, read_document
@@ -168,8 +170,13 @@ async def _evaluate(args: argparse.Namespace, settings: Settings, report: RunRep
         print(f"No theses found in {settings.theses_dir}", file=sys.stderr)
         return report.finish(Exit.CONFIG, f"no theses found in {settings.theses_dir}")
 
+    try:
+        modes = _load_modes(_find_source(settings))
+    except ConfigReadError as exc:
+        print(f"Evaluation error: {exc}", file=sys.stderr)
+        return report.finish(Exit.CONFIG, f"evaluation error: {exc}")
     model, market, limits, portfolio = await _setup(args, settings)
-    council = build_council(model)
+    council = build_council(model, modes)
 
     results: list[dict[str, Any]] = []
     failed: list[str] = []
@@ -223,6 +230,17 @@ def _find_source(settings: Settings) -> Source:
     return source
 
 
+def _load_modes(source: Source) -> Modes:
+    """t2-d2's strategies, which the agents may suggest.
+
+    The example ones, if the stocks or the thesis were named alone and t2-d2 isn't there.
+    """
+    if isinstance(source.d2, Path) and not (source.d2 / D2_STRATEGY_FILE).exists():
+        logger.warning("No t2-d2 strategy file, so the agents were given the example strategies.")
+        return load_modes(find_config(APP_DIR, None, (STRATEGY,)))
+    return load_modes(source.d2)
+
+
 def _stock_entry(review: StockReview) -> dict[str, Any]:
     """One stock in a run report's ``result.stocks``."""
     return {
@@ -239,10 +257,10 @@ def _stock_entry(review: StockReview) -> dict[str, Any]:
 
 async def _review(args: argparse.Namespace, settings: Settings, report: RunReport) -> Exit:
     try:
-        # Both files named on the command line: nothing else is needed.
-        source = None if args.thesis and args.stocks else _find_source(settings)
-        thesis_path = Path(args.thesis) if source is None or args.thesis else source.thesis
-        stocks_path = Path(args.stocks) if source is None or args.stocks else source.stocks
+        source = _find_source(settings)
+        modes = _load_modes(source)
+        thesis_path = Path(args.thesis) if args.thesis else source.thesis
+        stocks_path = Path(args.stocks) if args.stocks else source.stocks
         macro_thesis = read_document(thesis_path)
         stocks = select_stocks(load_stocks(stocks_path), args.only)
     except (ConfigReadError, ThesisError, StocksError) as exc:
@@ -254,7 +272,7 @@ async def _review(args: argparse.Namespace, settings: Settings, report: RunRepor
         stocks = due_stocks(stocks, last_attempted(history), args.batch)
 
     model, market, limits, portfolio = await _setup(args, settings)
-    agents = build_review_agents(model)
+    agents = build_review_agents(model, modes)
     print(
         f"Reviewing {len(stocks)} stocks against {thesis_path}: one model call each, "
         "then one across all of them."
@@ -306,7 +324,7 @@ async def _review(args: argparse.Namespace, settings: Settings, report: RunRepor
             "failed": failed,
             "overview": overview is not None,
             "report": review_path,
-            "config": None if source is None else source.summary(),
+            "config": source.summary(),
             "portfolio": portfolio is not None,
         },
         errors=errors,
@@ -373,7 +391,7 @@ async def _holdings(args: argparse.Namespace, settings: Settings, report: RunRep
     if not held:
         return report.finish(Exit.OK, "nothing is held", {"month": month.month, "stocks": []})
 
-    agents = build_review_agents(model, HOLDING_PROMPT)
+    agents = build_review_agents(model, d2.modes, HOLDING_PROMPT)
     batch = month.due(held, args.batch)
 
     async def profile(item: HeldStock) -> None:
@@ -631,7 +649,7 @@ async def _advise(args: argparse.Namespace, settings: Settings, report: RunRepor
         print(f"Advice error: {exc}", file=sys.stderr)
         return report.finish(Exit.CONFIG, f"advice error: {exc}")
 
-    agents = build_advise_agents(model)
+    agents = build_advise_agents(model, ctx.d2.modes if ctx.d2 else None)
     context = render_context(ctx)
     try:
         drafts = await draft_advice(agents, context)

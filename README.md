@@ -198,7 +198,8 @@ The report and the messages come once, when every holding is done.
 
 ## Your configuration
 
-`review` and `advise` need your stocks, strategy and macro thesis. They look in this order:
+`review`, `holdings` and `advise` need your stocks, strategy and macro thesis, and `evaluate` needs the
+strategy. They look in this order:
 
 1. The private folder that `T2_CONFIG_DIR` names, such as `../t2-config`. The path starts at this app's
    own folder. If the folder or a file is missing, the run stops. The
@@ -211,6 +212,10 @@ The report and the messages come once, when every holding is done.
 
 Each run report records which one was used, as `result.config`. `--stocks` and `--thesis` name other
 files for one `review`.
+
+The models learn t2-d2's strategies from `strategy.yaml` on each run: the names, each `description` and
+its portfolio limit. They can suggest any strategy listed there, so a new one needs no change to this
+app. Say in its `description` which companies it suits and which it doesn't, because the models follow it.
 
 ## Advising on t2-d2 and t2-k2
 
