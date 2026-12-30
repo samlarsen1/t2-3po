@@ -17,6 +17,7 @@ from t2_3po.agents import HOLDING_PROMPT, VEHICLE_PROMPT
 from t2_3po.market import MarketData
 from t2_3po.portfolio import Holding, PortfolioSnapshot
 from t2_3po.prices import PriceHistory
+from t2_3po.strategies import PLACEHOLDER
 from test_advise import INSTRUMENTS, NOW, FixedClock, closes, droids
 from test_review import OVERVIEW, _profile
 from test_source import folder, settings
@@ -145,7 +146,9 @@ def test_every_holding_is_sorted_by_its_verdict(run: Any, droids: Path) -> None:
 
     assert code == 0 and result["finished"] and report["dry_run"] is False
     assert sorted(analysts.reviewed) == sorted(PROFILES)
-    assert analysts.instructions == HOLDING_PROMPT
+    before, _, after = HOLDING_PROMPT.partition(PLACEHOLDER)
+    assert analysts.instructions.startswith(before) and analysts.instructions.endswith(after)
+    assert PLACEHOLDER not in analysts.instructions
     assert (
         "Shell (SHEL), which the investor holds. t2-d2 doesn't trade it."
         in (analysts.prompts["SHEL"])
