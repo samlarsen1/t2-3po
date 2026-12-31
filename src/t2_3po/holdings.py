@@ -477,13 +477,13 @@ def holdings_message(
         return ", ".join(i.held.stock.symbol for i in items)
 
     groups = [
-        ("In line", str(len(_names(checked, Outcome.IN_LINE)) or "")),
-        ("Add", ", ".join(f"{i.held.stock.symbol} ({mode})" for i, mode, _ in suggested)),
-        ("Fits, but not suggested (see the report)", symbols([i for i, _ in held_back])),
-        ("Sell, if you agree", symbols(_names(checked, Outcome.SELL))),
-        ("Traded, but not in line", symbols(_names(checked, Outcome.OUT_OF_LINE))),
-        ("Unclear", symbols(_names(checked, Outcome.UNCLEAR))),
-        ("Not assessed", ", ".join(item.stock.symbol for item, _ in unassessed)),
+        ("✅ In line", str(len(_names(checked, Outcome.IN_LINE)) or "")),
+        ("➕ Add", ", ".join(f"{i.held.stock.symbol} ({mode})" for i, mode, _ in suggested)),
+        ("👀 Fits, but not suggested (see the report)", symbols([i for i, _ in held_back])),
+        ("🔴 Sell, if you agree", symbols(_names(checked, Outcome.SELL))),
+        ("⚠️ Traded, but not in line", symbols(_names(checked, Outcome.OUT_OF_LINE))),
+        ("🤔 Unclear", symbols(_names(checked, Outcome.UNCLEAR))),
+        ("➖ Not assessed", ", ".join(item.stock.symbol for item, _ in unassessed)),
     ]
     lines = [f"{month}: {len(checked)} of {len(checked) + len(unassessed)} holdings assessed."]
     lines += [f"{title}: {text}" for title, text in groups if text]

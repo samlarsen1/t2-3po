@@ -123,8 +123,8 @@ uv run t2-3po review --only RIO HOOD --dry-run
 # Review every stock, then write the report and a proposal per stock
 uv run t2-3po review
 
-# Review only the 2 stocks tried least recently (what the daily timer runs)
-uv run t2-3po review --batch 2
+# Review only the 3 stocks tried least recently (what the daily timer runs)
+uv run t2-3po review --batch 3
 ```
 
 `--batch N` spreads the stocks over several days, so each run stays inside Gemini's free-tier daily
@@ -311,7 +311,7 @@ t2-3po follows the T2 droid contract (t2-hq `CONTRACT.md`):
 
 - **Run report.** Every run writes a JSON report to `var/runs/<UTC timestamp>-<command>.json`
   (or `$T2_RUNS_DIR`). It records the version, command, start and end time, dry-run flag, status,
-  exit code, a one-line summary and errors. Its `result` lists each thesis or stock with its verdict and the files written. For `review`, each stock also has a `summary` of at most five lines (the action and target weight, pillars, strategy, why, and the main risk), which t2-hq sends to Telegram. A finished `holdings` run has those too, and a `message` with the overview; until then it only says how many are left. `evaluate` and `review` fail with `1` if any thesis or stock fails, or the portfolio can't be fetched; a missing key or thesis is `2`. `export` writes a report too, and `--dry-run` still writes the run report. `--report PATH` writes it somewhere else.
+  exit code, a one-line summary and errors. Its `result` lists each thesis or stock with its verdict and the files written. For `review`, each stock also has a `summary` of at most five lines (the opinion with the target and current share of the portfolio, how well it fits the thesis and its pillars, its role and strategy, why, and the main risk), which t2-hq sends to Telegram. A finished `holdings` run has those too, and a `message` with the overview; until then it only says how many are left. `evaluate` and `review` fail with `1` if any thesis or stock fails, or the portfolio can't be fetched; a missing key or thesis is `2`. `export` writes a report too, and `--dry-run` still writes the run report. `--report PATH` writes it somewhere else.
 - **Exit codes:** `0` success, `1` the run failed, `2` configuration or usage error, `3` skipped
   (another evaluation or review is running, or the Trading212 lock is held).
 - **One run at a time.** A second run while one is in progress exits `3` at once.
@@ -396,9 +396,9 @@ bin/t2-deploy deploy t2-3po           # deploy the newest tag
 bin/t2-deploy status
 ```
 
-The units run `t2-3po review --batch 2` every day at 07:00 UK time (`t2-3po.timer`), working
+The units run `t2-3po review --batch 3` every day at 07:00 UK time (`t2-3po.timer`), working
 through the stocks on a rolling basis, least recently tried first, so 25 stocks are each reviewed about
-every two weeks; and `t2-3po advise` on Sundays at 08:00
+every nine days; and `t2-3po advise` on Sundays at 08:00
 (`t2-3po-advise.timer`), an hour after the review and two after T2-BB8's harvest. `t2-3po holdings --batch 5`
 runs at 10:00 on the first 14 days of each month (`t2-3po-holdings.timer`), and ends at once when that month's
 check is done. Read the advice in
