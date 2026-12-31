@@ -168,6 +168,8 @@ def test_every_holding_is_sorted_by_its_verdict(run: Any, droids: Path) -> None:
         *("symbol", "name", "status", "role", "action", "target_weight", "summary", "proposal")
     }
     assert "Strategy: not traded -> moderate suggested" in stocks["SHEL"]["summary"]
+    # With a portfolio, the summary gives the share held now.
+    assert "opinion HOLD, aim for 5% of portfolio (now 5%)" in stocks["ODD"]["summary"]
     # A fund has no company figures: no verdict, and no model call.
     [fund] = result["not_assessed"]
     assert fund["symbol"] == "VUSA" and "fund" in fund["reason"]

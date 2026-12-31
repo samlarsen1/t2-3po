@@ -300,14 +300,24 @@ def test_the_run_report_carries_a_short_summary_of_each_recommendation(
     rklb = stocks["RKLB"]
     assert (rklb["name"], rklb["action"], rklb["target_weight"]) == ("RocketLab", "HOLD", 0.05)
     assert rklb["summary"].splitlines() == [
-        "RKLB RocketLab: HOLD at 5.0% (VALIDATED, GROWTH)",
-        "Pillars: Space",
-        "Strategy: moderate -> aggressive suggested",
+        "RocketLab (RKLB): opinion HOLD, aim for 5% of portfolio",
+        "Thesis fit: strong – Space",
+        "Role: growth. Strategy: moderate -> aggressive suggested",
         "Why: Why.",
         "Risk: RKLB risk.",
     ]
-    assert stocks["HOOD"]["summary"].splitlines()[2] == "Strategy: mild, no change"
+    assert stocks["HOOD"]["summary"].splitlines()[2].endswith("Strategy: mild, no change")
+    assert stocks["HOOD"]["summary"].splitlines()[1] == "Thesis fit: poor – serves no pillar"
     assert all(len(e["summary"].splitlines()) <= 5 for e in stocks.values())
+
+
+def test_summary_uses_plain_words_for_every_status_and_role() -> None:
+    from t2_3po.models import ThesisStatus, VehicleRole
+    from t2_3po.review import _FIT, _ROLE, _percent
+
+    assert set(_FIT) == set(ThesisStatus) and set(_ROLE) == set(VehicleRole)
+    weights = [0.0, 0.0001, 0.025, 0.03, 0.1, 1.0]
+    assert [_percent(w) for w in weights] == ["0%", "under 0.1%", "2.5%", "3%", "10%", "100%"]
 
 
 def test_summary_lines_are_short() -> None:

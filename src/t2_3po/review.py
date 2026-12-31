@@ -52,11 +52,42 @@ def _clip(line: str) -> str:
     return line if len(line) <= SUMMARY_LINE_CHARS else line[: SUMMARY_LINE_CHARS - 1] + "…"
 
 
+# The operator reads these on a phone, so they say what the codes mean.
+_FIT = {
+    ThesisStatus.VALIDATED: "strong",
+    ThesisStatus.VALIDATED_WITH_RISKS: "good, with risks",
+    ThesisStatus.NEEDS_REVISION: "unclear",
+    ThesisStatus.REJECTED: "poor",
+}
+_ROLE = {
+    VehicleRole.GROWTH: "growth",
+    VehicleRole.STABILITY: "steady income",
+    VehicleRole.NEITHER: "no clear role",
+}
+
+
+def _percent(weight: float) -> str:
+    """A share to one decimal place, without a trailing ``.0``."""
+    if 0 < weight < 0.0005:
+        return "under 0.1%"
+    return f"{weight * 100:.1f}".removesuffix(".0") + "%"
+
+
+def _weight_now(review: StockReview) -> str:
+    """The stock's current share, or nothing if the portfolio wasn't read."""
+    portfolio = review.context.portfolio
+    if portfolio is None:
+        return ""
+    holding = portfolio.holding_for(*review.context.reviewed_tickers())
+    return f" (now {_percent(holding.weight if holding else 0.0)})"
+
+
 def stock_summary(review: StockReview) -> str:
     """The review's recommendation in at most five short lines, for the operator's notifications.
 
-    Built by code from the profile's fields: the verdict, pillars, strategy, the first sentence of
-    the allocation reasoning and the first key risk.
+    Built by code from the profile's fields: the opinion and target weight, the thesis fit and
+    pillars, the role and strategy, the first sentence of the allocation reasoning and the first
+    key risk.
     """
     stock, profile = review.stock, review.profile
     allocation = profile.proposed_allocation
@@ -67,10 +98,11 @@ def stock_summary(review: StockReview) -> str:
         else f"{stock.strategy}, no change"
     )
     lines = [
-        f"{stock.symbol} {stock.name}: {allocation.action} at {allocation.target_weight:.1%} "
-        f"({profile.thesis_status}, {profile.role})",
-        f"Pillars: {', '.join(profile.thesis_pillars) or 'none'}",
-        f"Strategy: {strategy}",
+        f"{stock.name} ({stock.symbol}): opinion {allocation.action}, "
+        f"aim for {_percent(allocation.target_weight)} of portfolio{_weight_now(review)}",
+        f"Thesis fit: {_FIT[profile.thesis_status]} – "
+        f"{', '.join(profile.thesis_pillars) or 'serves no pillar'}",
+        f"Role: {_ROLE[profile.role]}. Strategy: {strategy}",
         f"Why: {_first_sentence(allocation.reasoning)}",
     ]
     if profile.key_risks:
