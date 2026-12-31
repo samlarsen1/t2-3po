@@ -1,5 +1,7 @@
 # t2-3po
 
+<p align="center"><img src="docs/images/t2-3po.jpg" width="320" alt="t2-3po: a robot cube; it has two lenses, and its screen shows a decision tree and the word ADVISE"></p>
+
 > *"Sir, the possibility of this tech allocation overconcentrating your ISA portfolio is
 > approximately 3,720 to 1!"*
 
