@@ -48,7 +48,15 @@ from .agents import (
     review_advice,
 )
 from .config import Settings
-from .configs import D2_STRATEGY_FILE, ConfigReadError, load_d2, load_k2, load_modes
+from .configs import (
+    D2_STRATEGY_FILE,
+    ConfigReadError,
+    D2Config,
+    K2Config,
+    load_d2,
+    load_k2,
+    load_modes,
+)
 from .holdings import (
     CheckedHolding,
     HeldStock,
@@ -77,6 +85,7 @@ from .review import (
     render_review,
     stock_summary,
     stock_thesis,
+    strategy_drafts,
     write_review,
 )
 from .runlog import D2Activity, d2_activity, k2_latest, last_attempted, load_reports
@@ -255,6 +264,67 @@ def _stock_entry(review: StockReview) -> dict[str, Any]:
     }
 
 
+def _checks_context(
+    source: Source,
+    thesis: str,
+    d2: D2Config,
+    k2: K2Config | None,
+    instruments: Instruments | None,
+    settings: Settings,
+    now: datetime,
+) -> AdviceContext:
+    """What the checks on a suggestion need, without the figures the advice agents are shown."""
+    return AdviceContext(
+        droids=["t2-d2"],
+        thesis=thesis,
+        d2=d2,
+        k2=k2,
+        instruments=instruments,
+        stats={},
+        dip_days={},
+        activity=D2Activity(),
+        k2_decisions=[],
+        weights=None,
+        cash_weight=None,
+        past=SuggestionStore(settings.suggestions_dir).past(
+            since(now, settings.rejected_memory_days)
+        ),
+        lookback_days=settings.advise_lookback_days,
+        folder=source.folder,
+    )
+
+
+def _suggest_strategies(
+    reviews: list[StockReview], source: Source, thesis: str, settings: Settings
+) -> str | None:
+    """Record the changes of strategy that a daily review proposes, for t2-hq to open as pull
+    requests. Returns the file, or ``None`` if nothing is left to suggest.
+
+    Raises:
+        ConfigReadError: If the stocks or the strategy can't be read.
+    """
+    drafts, verdicts = strategy_drafts(reviews)
+    # Only a private folder: the suggestions become pull requests, and the examples aren't real.
+    if not drafts or source.folder is None or source.folder.is_example:
+        return None
+    now = datetime.now(UTC)
+    d2, k2 = load_d2(source.d2), load_k2(source.k2)
+    run = finalize(
+        AdvisorOutput.model_construct(suggestions=drafts, no_change=""),
+        ReviewerOutput(verdicts=verdicts),
+        _checks_context(source, thesis, d2, k2, None, settings, now),
+        {},
+        now,
+        len(drafts),
+        settings.rejected_memory_days,
+    ).model_copy(update={"source": "review"})
+    for dropped in run.dropped:
+        logger.info("suggestion_dropped stock=%s reason=%s", dropped.draft.symbol, dropped.reason)
+    if not run.suggestions:
+        return None
+    return str(SuggestionStore(settings.suggestions_dir).write_run(run))
+
+
 async def _review(args: argparse.Namespace, settings: Settings, report: RunReport) -> Exit:
     try:
         source = _find_source(settings)
@@ -315,6 +385,14 @@ async def _review(args: argparse.Namespace, settings: Settings, report: RunRepor
     errors = [f"review failed: {symbol}" for symbol in failed]
     if overview is None:
         errors.append("the portfolio overview failed")
+    suggestions_file = None
+    # Other stocks or another thesis were named by hand, so they aren't the ones t2-d2 trades by.
+    if not (args.dry_run or args.stocks or args.thesis):
+        try:
+            suggestions_file = _suggest_strategies(reviews, source, macro_thesis, settings)
+        except ConfigReadError as exc:
+            logger.error("suggestions_failed error=%s", exc)
+            errors.append("the changes of strategy couldn't be checked, so none are suggested")
     return report.finish(
         Exit.FAILED if errors else Exit.OK,
         f"{len(reviews)} of {len(stocks)} stocks reviewed against {thesis_path.name}",
@@ -324,6 +402,7 @@ async def _review(args: argparse.Namespace, settings: Settings, report: RunRepor
             "failed": failed,
             "overview": overview is not None,
             "report": review_path,
+            "suggestions_file": suggestions_file,
             "config": source.summary(),
             "portfolio": portfolio is not None,
         },
@@ -461,22 +540,7 @@ async def _holdings(args: argparse.Namespace, settings: Settings, report: RunRep
     if source.folder is None:
         notes.append("Nothing is suggested for stocks.yaml, as it isn't in a private folder.")
     else:
-        ctx = AdviceContext(
-            droids=["t2-d2"],
-            thesis=macro_thesis,
-            d2=d2,
-            k2=None,
-            instruments=instruments,
-            stats={},
-            dip_days={},
-            activity=D2Activity(),
-            k2_decisions=[],
-            weights=None,
-            cash_weight=None,
-            past=suggestions.past(since(now, settings.rejected_memory_days)),
-            lookback_days=settings.advise_lookback_days,
-            folder=source.folder,
-        )
+        ctx = _checks_context(source, macro_thesis, d2, None, instruments, settings, now)
         additions = await _suggest_additions(checked, ctx, settings, now)
 
     rendered = render_holdings(source.thesis.name, checked, unassessed, overview, additions, notes)

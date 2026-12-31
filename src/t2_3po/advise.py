@@ -99,8 +99,9 @@ class AdviceRun(BaseModel):
     dropped: list[Dropped]
     no_change: str
     notes: list[str] = Field(default_factory=list)
-    # What made the suggestions: the weekly advice, or the monthly check of what is held.
-    source: Literal["advice", "holdings"] = "advice"
+    # What made the suggestions: the weekly advice, the monthly check of what is held, or a daily
+    # review. t2-hq opens a pull request at once for the last.
+    source: Literal["advice", "holdings", "review"] = "advice"
 
 
 def suggestion_id(kind: str, droid: str, target: str, proposed: str) -> str:

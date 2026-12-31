@@ -14,9 +14,12 @@ from .agents import ReviewAgents, describe_error, review_overview
 from .market import Fundamentals
 from .models import (
     Action,
+    Confidence,
     ConfigUpdate,
+    DraftVerdict,
     Proposal,
     ReviewOverview,
+    SuggestionDraft,
     ThesisStatus,
     VehicleProfile,
     VehicleRole,
@@ -165,6 +168,49 @@ def build_vehicle_proposal(
         ticker=stock.symbol,
         thesis_file=context.thesis.path.name,
     )
+
+
+def strategy_drafts(
+    reviews: list[StockReview],
+) -> tuple[list[SuggestionDraft], list[DraftVerdict]]:
+    """A draft suggestion for each stock whose review proposes another strategy.
+
+    They then go through ``finalize``, like the weekly advice. Nobody has argued against them, so
+    none has high confidence.
+    """
+    drafts: list[SuggestionDraft] = []
+    verdicts: list[DraftVerdict] = []
+    for review in reviews:
+        stock, profile = review.stock, review.profile
+        for update in review.proposal.suggested_config_updates:
+            confidence: Confidence = (
+                "MEDIUM" if profile.thesis_status is ThesisStatus.VALIDATED else "LOW"
+            )
+            drafts.append(
+                SuggestionDraft(
+                    kind="change_mode",
+                    droid="t2-d2",
+                    symbol=stock.symbol,
+                    proposed=update.strategy,
+                    rationale=update.reasoning,
+                    evidence=[f"{m.name}: {m.value}. {m.reading}" for m in profile.key_metrics],
+                    expected_effect=(
+                        f"t2-d2 buys it on the {update.strategy} strategy instead of "
+                        f"{stock.strategy}."
+                    ),
+                    risk=profile.key_risks[0] if profile.key_risks else "None given.",
+                    confidence=confidence,
+                )
+            )
+            verdicts.append(
+                DraftVerdict(
+                    index=len(drafts),
+                    keep=True,
+                    confidence=confidence,
+                    note="From a daily review. No second analyst has challenged it.",
+                )
+            )
+    return drafts, verdicts
 
 
 def overview_prompt(macro_thesis: str, reviews: list[StockReview]) -> str:
