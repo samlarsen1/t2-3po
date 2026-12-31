@@ -336,9 +336,17 @@ uv run t2-3po export proposals/proposal_20261101.json --approve
 
 This writes a copy to `exports/` with an `approved_at` stamp. Set `EXPORT_DIR` to change where it goes.
 
-t2-d2 doesn't read these files yet, and export doesn't change its config, so for now apply
-`suggested_config_updates` to your `stocks.yaml` by hand. t2-d2 also only places buy orders,
-so `TRIM` and `SELL` proposals have to be carried out manually.
+t2-d2 doesn't read these files, and export doesn't change its configuration.
+
+**A change of strategy from a daily `review` needs no export.** It is also recorded as an ordinary
+[suggestion](#advising-on-t2-d2-and-t2-k2), in a run whose `source` is `review`, and `t2-hq` opens it as a pull
+request on your private configuration. Merge it to accept, or close it to reject. It passes the same checks as
+the weekly advice, says if t2-k2 would then sell a different amount, and one you rejected isn't repeated for 90
+days. No second analyst challenges it, so its confidence is never `HIGH`. Nothing is recorded on a dry run, with
+`--stocks` or `--thesis`, or without a private [configuration folder](#your-configuration).
+
+For a single-stock thesis (`evaluate`), apply `suggested_config_updates` to your `stocks.yaml` by hand. t2-d2
+also only places buy orders, so `TRIM` and `SELL` proposals have to be carried out manually.
 
 ## Writing a thesis
 
