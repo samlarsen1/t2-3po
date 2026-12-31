@@ -7,7 +7,7 @@ After=network-online.target
 [Service]
 Type=oneshot
 WorkingDirectory=@APP_DIR@
-# Five holdings a day, beside the daily review's two stocks, leaves room in the free tier's daily
+# Five holdings a day, beside the daily review's three stocks, leaves room in the free tier's daily
 # quota for retries. Once the month's check is finished, a run ends at once.
 ExecStart=@APP_DIR@/.venv/bin/t2-3po holdings --batch 5
 # Exit code 3 means skipped (a lock is held), which is not a failure.

@@ -13,6 +13,7 @@ from pathlib import Path
 from .agents import ReviewAgents, describe_error, review_overview
 from .market import Fundamentals
 from .models import (
+    Action,
     ConfigUpdate,
     Proposal,
     ReviewOverview,
@@ -53,16 +54,17 @@ def _clip(line: str) -> str:
 
 
 # The operator reads these on a phone, so they say what the codes mean.
+_LIGHT = {Action.BUY: "🟢", Action.HOLD: "🟡", Action.TRIM: "🟠", Action.SELL: "🔴"}
 _FIT = {
-    ThesisStatus.VALIDATED: "strong",
-    ThesisStatus.VALIDATED_WITH_RISKS: "good, with risks",
-    ThesisStatus.NEEDS_REVISION: "unclear",
-    ThesisStatus.REJECTED: "poor",
+    ThesisStatus.VALIDATED: ("🎯", "strong"),
+    ThesisStatus.VALIDATED_WITH_RISKS: ("✅", "good, with risks"),
+    ThesisStatus.NEEDS_REVISION: ("🤔", "unclear"),
+    ThesisStatus.REJECTED: ("❌", "poor"),
 }
 _ROLE = {
-    VehicleRole.GROWTH: "growth",
-    VehicleRole.STABILITY: "steady income",
-    VehicleRole.NEITHER: "no clear role",
+    VehicleRole.GROWTH: ("🚀", "growth"),
+    VehicleRole.STABILITY: ("🏦", "steady income"),
+    VehicleRole.NEITHER: ("🧩", "no clear role"),
 }
 
 
@@ -93,20 +95,21 @@ def stock_summary(review: StockReview) -> str:
     allocation = profile.proposed_allocation
     suggested = profile.suggested_strategy
     strategy = (
-        f"{stock.strategy} -> {suggested} suggested"
+        f"{stock.strategy} → {suggested} suggested"
         if suggested and suggested != stock.strategy
         else f"{stock.strategy}, no change"
     )
+    fit_icon, fit = _FIT[profile.thesis_status]
+    role_icon, role = _ROLE[profile.role]
     lines = [
-        f"{stock.name} ({stock.symbol}): opinion {allocation.action}, "
+        f"{_LIGHT[allocation.action]} {stock.name} ({stock.symbol}): opinion {allocation.action}, "
         f"aim for {_percent(allocation.target_weight)} of portfolio{_weight_now(review)}",
-        f"Thesis fit: {_FIT[profile.thesis_status]} – "
-        f"{', '.join(profile.thesis_pillars) or 'serves no pillar'}",
-        f"Role: {_ROLE[profile.role]}. Strategy: {strategy}",
-        f"Why: {_first_sentence(allocation.reasoning)}",
+        f"{fit_icon} Thesis fit: {fit} – {', '.join(profile.thesis_pillars) or 'serves no pillar'}",
+        f"{role_icon} Role: {role} · Strategy: {strategy}",
+        f"💡 Why: {_first_sentence(allocation.reasoning)}",
     ]
     if profile.key_risks:
-        lines.append(f"Risk: {_first_sentence(profile.key_risks[0])}")
+        lines.append(f"⚠️ Risk: {_first_sentence(profile.key_risks[0])}")
     return "\n".join(_clip(line) for line in lines)
 
 
