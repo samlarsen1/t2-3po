@@ -85,6 +85,16 @@ def test_alone_it_uses_the_examples_and_says_so(tmp_path: Path) -> None:
     assert alone.thesis.read_text()
 
 
+def test_the_portfolio_gets_the_traded_stocks_if_they_can_be_read(
+    droids: Path, folder: Path
+) -> None:
+    chosen = settings(droids, t2_config_dir=str(folder))
+    assert [stock.symbol for stock in cli._traded_stocks(chosen)] == ["RIO", "NVDA", "ASML"]
+    (folder / "stocks.yaml").write_text("markets: {}")
+    assert cli._traded_stocks(chosen) == []
+    assert cli._traded_stocks(settings(droids, t2_config_dir=str(droids / "nowhere"))) == []
+
+
 def test_a_folder_next_door_is_only_mentioned(tmp_path: Path) -> None:
     shutil.copytree(APP_DIR / "examples", tmp_path / "t2-3po/examples")
     (tmp_path / "t2-config").mkdir()

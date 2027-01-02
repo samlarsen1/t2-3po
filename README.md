@@ -477,7 +477,8 @@ Dependabot checks weekly for newer GitHub Actions versions.
 - **Exchanges:** Trading212 codes map to Yahoo symbols for US, London, Xetra, Amsterdam and Paris
   listings. For other holdings, the sector is reported as unknown.
 - **Renamed tickers:** a Trading212 code can outlive a rename, such as Rocket Lab's `VACQ_US_EQ`.
-  `review` looks these up by symbol, but portfolio sector checks still report the sector as unknown.
+  Stocks in `stocks.yaml` are looked up by their symbol there. For a renamed holding that isn't in it,
+  portfolio sector checks still report the sector as unknown.
 - **Revenue breakdown:** Yahoo has no revenue by segment, so `review` often can't confirm how much of
   a mixed business serves a pillar.
 - **Yahoo Finance:** `yfinance` is an unofficial API and can break or return incomplete data.

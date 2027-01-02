@@ -114,6 +114,18 @@ _EVALUATION_ERRORS = (
 )
 
 
+def _traded_stocks(settings: Settings) -> list[Stock]:
+    """The traded stocks, for their current symbols, or none if they can't be read.
+
+    They only improve the sector lookup here. A command that needs them reports the error itself.
+    """
+    try:
+        return load_stocks(find_source(settings).stocks)
+    except (ConfigReadError, StocksError) as exc:
+        logger.warning("sector_symbols_unavailable error=%s", exc)
+        return []
+
+
 async def _load_portfolio(settings: Settings, market: MarketData) -> PortfolioSnapshot:
     if settings.t212_api_key is None or settings.t212_api_secret is None:
         raise Trading212Error(
@@ -124,7 +136,7 @@ async def _load_portfolio(settings: Settings, market: MarketData) -> PortfolioSn
         settings.t212_api_secret.get_secret_value(),
         settings.t212_base_url,
     ) as client:
-        return await fetch_snapshot(client, market)
+        return await fetch_snapshot(client, market, _traded_stocks(settings))
 
 
 class SetupError(Exception):

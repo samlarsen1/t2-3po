@@ -186,7 +186,8 @@ def test_load_stocks_rejects_unusable_files(tmp_path: Path, content: str) -> Non
     [
         ("RKLB", "VACQ_US_EQ", "RKLB"),
         ("NVDA", "NVDA_US_EQ", "NVDA"),
-        ("NG.", "NGl_EQ", "NG.L"),
+        ("BRK.B", "BRK_B_US_EQ", "BRK-B"),
+        ("NG.","NGl_EQ", "NG.L"),
         ("ASML", "ASMLa_EQ", "ASML.AS"),
     ],
 )
