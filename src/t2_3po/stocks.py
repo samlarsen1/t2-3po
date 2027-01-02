@@ -26,11 +26,12 @@ class Stock(BaseModel):
     def yahoo_symbol(self) -> str | None:
         """Yahoo symbol for this stock.
 
-        US symbols are used as written, because a Trading212 code can outlive a rename: Rocket Lab
-        is still ``VACQ_US_EQ``, which Yahoo doesn't recognise.
+        US stocks go by their symbol, because a Trading212 code can outlive a rename: Rocket Lab
+        is still ``VACQ_US_EQ``, which Yahoo doesn't recognise. Yahoo writes a share class with a
+        dash: ``BRK.B`` is ``BRK-B``.
         """
         if self.t212_ticker.endswith("_US_EQ"):
-            return self.symbol
+            return self.symbol.replace(".", "-")
         return to_yahoo_symbol(self.t212_ticker)
 
 

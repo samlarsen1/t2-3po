@@ -13,6 +13,7 @@ from t2_3po.portfolio import (
     decision_warnings,
     fetch_snapshot,
 )
+from t2_3po.stocks import Stock
 from t2_3po.t212 import ReadOnlyTrading212Client
 
 LIMITS = Limits(max_sector_weight=0.30, max_position_weight=0.175)
@@ -94,6 +95,40 @@ async def test_fetch_snapshot_computes_weights_and_sector_totals() -> None:
     assert snapshot.holdings[0].weight == pytest.approx(0.3)
     assert snapshot.sector_weights == pytest.approx({"Technology": 0.4, "Unknown": 0.05})
     assert snapshot.cash_weight == pytest.approx(0.1)
+
+
+async def test_fetch_snapshot_looks_up_a_renamed_stock_by_its_current_symbol() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("summary"):
+            return httpx.Response(
+                200,
+                json={"currency": "GBP", "cash": {"availableToTrade": 0}, "totalValue": 1000},
+            )
+        held = {"VACQ_US_EQ": 600, "AMD_US_EQ": 400}
+        return httpx.Response(
+            200,
+            json=[
+                {"instrument": {"ticker": code}, "walletImpact": {"currentValue": value}}
+                for code, value in held.items()
+            ],
+        )
+
+    # As Yahoo does for a symbol it no longer knows, VACQ gets an answer with nothing usable in it.
+    known: dict[str, dict[str, Any]] = {
+        "RKLB": {"sector": "Industrials", "marketCap": 1},
+        "AMD": {"sector": "Technology", "marketCap": 1},
+    }
+    market = MarketData(fetcher=lambda symbol: known.get(symbol, {"trailingPegRatio": None}))
+    renamed = Stock(symbol="RKLB", t212_ticker="VACQ_US_EQ", name="Rocket Lab", strategy="mild")
+    async with ReadOnlyTrading212Client(
+        "k", "s", "https://x.test", transport=httpx.MockTransport(handler)
+    ) as client:
+        snapshot = await fetch_snapshot(client, market, [renamed])
+        without = await fetch_snapshot(client, market)
+
+    assert snapshot.sector_weights == pytest.approx({"Industrials": 0.6, "Technology": 0.4})
+    assert [h.yahoo_symbol for h in snapshot.holdings] == ["RKLB", "AMD"]
+    assert without.sector_weights == pytest.approx({"Unknown": 0.6, "Technology": 0.4})
 
 
 def test_concentration_warnings_cover_sector_position_and_unknown() -> None:

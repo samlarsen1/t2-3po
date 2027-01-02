@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from .market import MarketData, to_yahoo_symbol
 from .models import Action, ProposedAllocation
+from .stocks import Stock
 from .t212 import ReadOnlyTrading212Client
 
 UNKNOWN_SECTOR = "Unknown"
@@ -48,12 +49,23 @@ class PortfolioSnapshot(BaseModel):
         return None
 
 
-async def fetch_snapshot(client: ReadOnlyTrading212Client, market: MarketData) -> PortfolioSnapshot:
-    """Build a snapshot from live positions. Weights are shares of total ISA value."""
+async def fetch_snapshot(
+    client: ReadOnlyTrading212Client, market: MarketData, stocks: Iterable[Stock] = ()
+) -> PortfolioSnapshot:
+    """Build a snapshot from live positions. Weights are shares of total ISA value.
+
+    Args:
+        client: The Trading212 client.
+        market: Where sectors are looked up.
+        stocks: The traded stocks. A holding among them is looked up by its current symbol, as
+            its Trading212 code can outlive a rename.
+    """
     summary = await client.get_account_summary()
     positions = await client.get_positions()
 
-    symbols = {p.instrument.ticker: to_yahoo_symbol(p.instrument.ticker) for p in positions}
+    listed = {stock.t212_ticker: stock.yahoo_symbol for stock in stocks}
+    codes = [position.instrument.ticker for position in positions]
+    symbols = {code: listed.get(code) or to_yahoo_symbol(code) for code in codes}
     sectors = await market.sectors(symbol for symbol in symbols.values() if symbol)
 
     total = summary.total_value
